@@ -8,6 +8,7 @@
 
 #include "psplibrary/gfx.h"
 #include "psplibrary/text.h"
+#include "psplibrary/theme.h"
 
 #define PSPL_IMAGE_MAX_WIDTH 128
 #define PSPL_IMAGE_MAX_HEIGHT 176
@@ -31,18 +32,41 @@ static int next_power_of_two(int value)
     return result;
 }
 
-static void placeholder(const char *label, float x, float y, float width, float height)
+static void draw_compact_placeholder_icon(float x, float y, float width, float height)
 {
-    uint32_t accent = 0xFF3B6A83U;
-    int text_scale = width < 40.0f || height < 40.0f ? 1 : 2;
-    if (label != NULL && strcmp(label, "PSP") == 0) accent = 0xFF4A7ED0U;
-    else if (label != NULL && strcmp(label, "PS1") == 0) accent = 0xFF8D4E9AU;
-    else if (label != NULL && strcmp(label, "GBA") == 0) accent = 0xFF3B9C79U;
-    pspl_gfx_gradient_rect(x, y, width, height, accent, 0xFF16202BU);
-    pspl_gfx_rect(x, y, width, height, 0xFF6C8CA2U, 1.0f);
+    const pspl_theme_t *theme = pspl_theme_current();
+    float pad = width < 28.0f || height < 28.0f ? 3.0f : 5.0f;
+    float left = x + pad;
+    float top = y + pad;
+    float icon_width = width - pad * 2.0f;
+    float icon_height = height - pad * 2.0f;
+    float center_x = x + width * 0.5f;
+    float question_top = y + height * 0.27f;
+
+    if (icon_width < 5.0f || icon_height < 5.0f) return;
+    pspl_gfx_fill_rect(x, y, width, height, theme->surface_secondary);
+    pspl_gfx_rect(left, top, icon_width, icon_height, theme->border, 1.0f);
+    /* A small geometric question mark remains legible without another texture. */
+    pspl_gfx_fill_rect(center_x - 3.0f, question_top, 6.0f, 2.0f, theme->primary_text);
+    pspl_gfx_fill_rect(center_x + 2.0f, question_top + 2.0f, 2.0f, 5.0f, theme->primary_text);
+    pspl_gfx_fill_rect(center_x - 1.0f, question_top + 7.0f, 3.0f, 2.0f, theme->primary_text);
+    pspl_gfx_fill_rect(center_x - 1.0f, question_top + 12.0f, 3.0f, 3.0f, theme->primary_text);
+}
+
+static void placeholder(const char *label, float x, float y, float width, float height,
+                        int compact)
+{
+    const pspl_theme_t *theme = pspl_theme_current();
+    if (compact) {
+        draw_compact_placeholder_icon(x, y, width, height);
+        return;
+    }
+    pspl_gfx_gradient_rect(x, y, width, height,
+                           theme->accent, theme->background);
+    pspl_gfx_rect(x, y, width, height, theme->border, 1.0f);
     if (label != NULL)
-        pspl_text_draw_centered(x, y + height * (text_scale == 1 ? 0.38f : 0.44f),
-                                width, label, text_scale, 0xFFDCE8F0U);
+        pspl_text_draw_centered(x, y + height * 0.44f, width, label, width < 40.0f ? 1 : 2,
+                                theme->primary_text);
 }
 
 static void resolve_path(const char *path, char output[PSPL_IMAGE_PATH_LEN])
@@ -240,19 +264,19 @@ int pspl_image_cache_load_path(pspl_image_cache_t *cache, const char *path)
     return cache_entry(cache, path) != NULL ? 1 : 0;
 }
 
-void pspl_image_draw_path(pspl_image_cache_t *cache, const char *path,
-                          float x, float y, float width, float height,
-                          const char *fallback_label)
+static void image_draw_path_mode(pspl_image_cache_t *cache, const char *path,
+                                 float x, float y, float width, float height,
+                                 const char *fallback_label, int compact)
 {
     pspl_image_entry_t *entry;
     if (cache == NULL || path == NULL || path[0] == '\0') {
-        placeholder(fallback_label, x, y, width, height);
+        placeholder(fallback_label, x, y, width, height, compact);
         return;
     }
     /* PNG decoding stays outside the GU command list. */
     entry = cache_find(cache, path);
     if (entry == NULL || entry->failed || entry->pixels == NULL) {
-        placeholder(fallback_label, x, y, width, height);
+        placeholder(fallback_label, x, y, width, height, compact);
         return;
     }
     pspl_gfx_draw_texture(entry->pixels, entry->texture_width, entry->texture_height,
@@ -260,12 +284,29 @@ void pspl_image_draw_path(pspl_image_cache_t *cache, const char *path,
                           x, y, width, height, 0xFFFFFFFFU);
 }
 
+void pspl_image_draw_path(pspl_image_cache_t *cache, const char *path,
+                          float x, float y, float width, float height,
+                          const char *fallback_label)
+{
+    image_draw_path_mode(cache, path, x, y, width, height, fallback_label, 0);
+}
+
 void pspl_image_draw(pspl_image_cache_t *cache, const pspl_game_t *game,
                      float x, float y, float width, float height)
 {
     if (game == NULL) {
-        placeholder("GAME", x, y, width, height);
+        placeholder("GAME", x, y, width, height, 0);
     } else {
-        pspl_image_draw_path(cache, game->cover_path, x, y, width, height, game->platform);
+        image_draw_path_mode(cache, game->cover_path, x, y, width, height, game->platform, 0);
+    }
+}
+
+void pspl_image_draw_compact(pspl_image_cache_t *cache, const pspl_game_t *game,
+                             float x, float y, float width, float height)
+{
+    if (game == NULL) {
+        placeholder(NULL, x, y, width, height, 1);
+    } else {
+        image_draw_path_mode(cache, game->cover_path, x, y, width, height, NULL, 1);
     }
 }

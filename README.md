@@ -1,8 +1,8 @@
-# PSP Library v0.3.1
+# PSP Library v0.3.2
 
 PSP Library is an offline game-activity diary for PSP and PPSSPP. It stores game metadata and sessions locally; it does not launch games, hook a system PRX, download covers, or provide online features.
 
-The v0.3.1 UI is designed for the 480x272 PSP screen and uses the PSP GU for rendering. It adds readable Latin/Cyrillic typography, a warm Dark Amber default theme, a compact 3x2 grid, a title-prioritized list mode, graphical game details, local PNG covers, a bounded image cache, and the existing PSPLIB 2 database/core APIs.
+The v0.3.2 UI is designed for the 480x272 PSP screen and uses the PSP GU for rendering. It adds readable Latin/Cyrillic typography, 14 user-selectable Dark/Light themes, a compact 3x2 grid, a title-prioritized list mode, graphical game details, local PNG covers, a bounded image cache, and the existing PSPLIB 2 database/core APIs.
 
 ## Project structure
 
@@ -16,6 +16,7 @@ include/psplibrary/
   text.h             SDF/T8 text renderer, metrics, wrapping, and clipping
   text_layout.h      Portable UTF-8 boundary helpers
   theme.h            14 semantic Dark/Light x accent themes
+  theme_config.h     Safe config.ini load/save for the active theme
   image.h            PNG cover cache API
   ui.h               PSP screens and controller navigation
 src/core/            Portable library, storage, navigation, fixtures, themes, and UTF-8 helpers
@@ -73,6 +74,14 @@ The user database is stored at:
 ms0:/PSP/SAVEDATA/PSPLIBRARY/library.db
 ```
 
+The independent interface configuration is stored at:
+
+```text
+ms0:/PSP/SAVEDATA/PSPLIBRARY/config.ini
+```
+
+It contains the active theme in a readable format such as `version=1`, `theme=dark`, and `accent=amber`. The default is Dark Amber. Settings changes are previewed in memory and are written only after Apply; Cancel or Circle discards them. Missing, malformed, unknown, or unsupported configuration values safely return to Dark Amber.
+
 The normal five-game demo is stored separately as `demo.db` and is never saved over user data. If the user database is missing, the app starts in demo mode.
 
 ### 100-game UI test mode
@@ -94,7 +103,9 @@ The packaged `PSP/SAVEDATA/PSPLIBRARY/test100.flag.example` can be renamed to `t
 - START: cycle title, total-time, and recently-played sorting
 - L/R: switch platform filter
 - Square: create a short test session for the selected game
-- Triangle: exit
+- Triangle: open the main menu
+
+The main menu keeps the current library state visible and offers Settings and Exit PSP Library. Settings provides independent Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson choices, with color swatches and immediate preview. Apply writes `config.ini`; Cancel or Circle restores the previously active theme without changing the game selection, filter, sorting, page, or view mode.
 
 Selection is remembered independently for every platform filter, including when sorting, paging, or changing view modes.
 
@@ -110,16 +121,17 @@ The included `covers/` files are original project test artwork, pre-scaled to fi
 
 The UI no longer uses `pspDebugScreenPrintf`. It uses a compact PSP GU layer with two 512x272 RGBA framebuffers, VBlank synchronization, a depth-buffer reservation, alpha blending, textured sprites, geometric panels, and a generated SDF/T8 font. The framebuffer pair uses about 1.1 MiB of VRAM; the depth buffer reserves about 0.28 MiB. Cover textures are kept in regular RAM, with eight scaled textures requiring at most roughly 720 KiB plus decoder working memory for one PNG row. GU command lists are 1 MiB each, vertices are allocated from the active list, and texture buffers are 16-byte aligned before cache writeback. The new font package is 262,144 bytes of T8 pixels plus 137,212 bytes of metrics/lookup data before allocator overhead; these are resource sizes, not PSP heap measurements. The implementation keeps the existing framebuffer/command-list lifetimes and avoids transitions and full-library cover preloading.
 
-Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. v0.3.1 keeps switching programmatic only; a settings screen and persistence are deferred to v0.3.2.
+Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. v0.3.2 applies the active palette live to GRID, LIST, GAME DETAILS, menus, settings, controls, and placeholders without reloading the font atlas or cover textures. LIST uses a compact geometric missing-cover icon so platform names are not clipped inside 23x23 thumbnails; GRID and GAME DETAILS retain their larger platform-labelled placeholders.
 
 ## Compatibility
 
-The v0.3.1 changes preserve:
+The v0.3.2 changes preserve:
 
 - PSPLIB 2 and migration from legacy databases
 - dynamic game/session storage, CRC validation, and `.bak` recovery
 - filtering, sorting, selection memory, event handling, and tracker API
 - the existing canonical PSP identity behavior
+- the independent PSPLIB theme configuration (it never changes `library.db`, `demo.db`, `test100.db`, or PSPLIB 2)
 
 The app remains an offline diary. Launching games, a real PRX tracker, achievements, online services, and richer analytics remain out of scope.
 

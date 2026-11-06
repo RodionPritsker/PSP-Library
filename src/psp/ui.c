@@ -14,6 +14,7 @@
 #include "psplibrary/storage.h"
 #include "psplibrary/text.h"
 #include "psplibrary/theme.h"
+#include "psplibrary/theme_config.h"
 
 #define PSPL_GRID_COLUMNS 3
 #define PSPL_GRID_ROWS 2
@@ -35,8 +36,20 @@
 #define COLOR_SELECTED_BORDER (pspl_theme_current()->selected_border)
 #define COLOR_BORDER (pspl_theme_current()->border)
 
+typedef enum {
+    UI_OVERLAY_NONE = 0,
+    UI_OVERLAY_MENU,
+    UI_OVERLAY_SETTINGS
+} ui_overlay_t;
+
 typedef struct {
     int detail;
+    ui_overlay_t overlay;
+    size_t menu_selected;
+    size_t settings_selected;
+    int settings_error;
+    pspl_theme_config_t saved_theme;
+    pspl_theme_config_t preview_theme;
     pspl_navigation_t navigation;
 } ui_state_t;
 
@@ -114,7 +127,7 @@ static void draw_header(const ui_state_t *state, int demo_mode, size_t count,
     pspl_text_draw(12.0f, 4.0f, "PSP LIBRARY", 2, COLOR_TEXT);
     title_end = 12.0f + ui_text_width("PSP LIBRARY", 2);
     version_x = title_end + 10.0f;
-    version_width = ui_text_width("V0.3.1", 1);
+    version_width = ui_text_width("V0.3.2", 1);
     snprintf(page_text, sizeof(page_text), "%lu/%lu %lu GAMES",
              (unsigned long)page, (unsigned long)pages, (unsigned long)count);
     page_width = ui_text_width(page_text, 1);
@@ -134,7 +147,7 @@ static void draw_header(const ui_state_t *state, int demo_mode, size_t count,
         }
     }
     pspl_text_draw_clipped(version_x, 9.0f,
-                           pill_x - gap - version_x, "V0.3.1", 1, COLOR_MUTED);
+                           pill_x - gap - version_x, "V0.3.2", 1, COLOR_MUTED);
     draw_pill(pill_x, 7.0f, pill_width, platform, COLOR_ACCENT_SOFT);
     pspl_text_draw(mode_x, 9.0f, mode, 1, COLOR_MUTED);
     pspl_text_draw(page_x, 9.0f, page_text, 1, COLOR_TEXT);
@@ -143,10 +156,10 @@ static void draw_header(const ui_state_t *state, int demo_mode, size_t count,
 static void draw_footer(const ui_state_t *state)
 {
     const char *full_labels[6] = {
-        "D-PAD MOVE", "X OPEN", "SELECT GRID/LIST", "START SORT", "L/R FILTER", "TRI EXIT"
+        "D-PAD MOVE", "X OPEN", "SELECT GRID/LIST", "START SORT", "L/R FILTER", "TRI MENU"
     };
     const char *compact_labels[6] = {
-        "D-PAD", "X OPEN", "SELECT VIEW", "START SORT", "L/R FILTER", "TRI EXIT"
+        "D-PAD", "X OPEN", "SELECT VIEW", "START SORT", "L/R FILTER", "TRI MENU"
     };
     const char *minimal_labels[6] = { "D-PAD", "X", "SELECT", "START", "L/R", "TRI" };
     const char **labels = full_labels;
@@ -187,6 +200,92 @@ static void draw_footer(const ui_state_t *state)
                        i == 1U ? COLOR_TEXT : (i == 2U ? COLOR_ACCENT : COLOR_MUTED));
         x += widths[i] + gap;
     }
+}
+
+static void draw_main_menu(const ui_state_t *state)
+{
+    const float panel_x = 112.0f;
+    const float panel_y = 62.0f;
+    const float panel_width = 256.0f;
+    const float panel_height = 148.0f;
+    const char *items[2] = { "SETTINGS", "EXIT PSP LIBRARY" };
+    size_t i;
+
+    /* A translucent black veil separates the compact menu without allocating a texture. */
+    pspl_gfx_fill_rect(0.0f, 0.0f, 480.0f, 272.0f, 0x90000000U);
+    pspl_gfx_fill_rect(panel_x, panel_y, panel_width, panel_height, COLOR_PANEL);
+    pspl_gfx_rect(panel_x, panel_y, panel_width, panel_height, COLOR_SELECTED_BORDER, 2.0f);
+    pspl_text_draw_centered(panel_x, panel_y + 12.0f, panel_width, "MAIN MENU", 2, COLOR_TEXT);
+    for (i = 0; i < 2U; ++i) {
+        float y = panel_y + 48.0f + (float)i * 32.0f;
+        if (i == state->menu_selected)
+            pspl_gfx_fill_rect(panel_x + 16.0f, y, panel_width - 32.0f, 26.0f,
+                               COLOR_SELECTED);
+        pspl_text_draw_centered(panel_x + 16.0f, y + 5.0f, panel_width - 32.0f,
+                                items[i], 1, i == state->menu_selected ? COLOR_TEXT : COLOR_MUTED);
+    }
+    pspl_text_draw_centered(panel_x, panel_y + 124.0f, panel_width,
+                            "X SELECT   O CLOSE", 1, COLOR_ACCENT);
+}
+
+static void draw_settings_row(float y, float height, int selected)
+{
+    if (selected)
+        pspl_gfx_fill_rect(36.0f, y, 408.0f, height, COLOR_SELECTED);
+    pspl_gfx_rect(36.0f, y, 408.0f, height, selected ? COLOR_SELECTED_BORDER : COLOR_BORDER,
+                  1.0f);
+}
+
+static void draw_settings(const ui_state_t *state)
+{
+    const float left = 36.0f;
+    const float value_x = 190.0f;
+    size_t i;
+
+    pspl_gfx_fill_rect(0.0f, 0.0f, 480.0f, 34.0f, COLOR_PANEL);
+    pspl_gfx_fill_rect(0.0f, 33.0f, 480.0f, 1.0f, COLOR_BORDER);
+    pspl_text_draw(12.0f, 4.0f, "SETTINGS", 2, COLOR_TEXT);
+    pspl_text_draw(468.0f - ui_text_width("O CANCEL", 1), 9.0f,
+                   "O CANCEL", 1, COLOR_ACCENT);
+    pspl_gfx_fill_rect(20.0f, 44.0f, 440.0f, 193.0f, COLOR_PANEL);
+    pspl_gfx_rect(20.0f, 44.0f, 440.0f, 193.0f, COLOR_BORDER, 1.0f);
+
+    draw_settings_row(55.0f, 34.0f, state->settings_selected == 0U);
+    pspl_text_draw(left + 10.0f, 64.0f, "THEME MODE", 1, COLOR_MUTED);
+    pspl_text_draw(value_x, 64.0f,
+                   state->preview_theme.mode == PSPL_THEME_LIGHT ? "LIGHT" : "DARK",
+                   1, COLOR_TEXT);
+    pspl_text_draw(368.0f, 64.0f, "L/R", 1, COLOR_ACCENT);
+
+    draw_settings_row(96.0f, 53.0f, state->settings_selected == 1U);
+    pspl_text_draw(left + 10.0f, 105.0f, "ACCENT COLOR", 1, COLOR_MUTED);
+    pspl_text_draw(value_x, 105.0f,
+                   pspl_theme_accent_name(state->preview_theme.accent), 1, COLOR_TEXT);
+    for (i = 0; i < PSPL_THEME_ACCENT_COUNT; ++i) {
+        float x = 190.0f + (float)i * 28.0f;
+        const pspl_theme_t *sample = pspl_theme_get(state->preview_theme.mode,
+                                                     (pspl_theme_accent_t)i);
+        pspl_gfx_fill_rect(x, 127.0f, 22.0f, 15.0f, sample->accent);
+        pspl_gfx_rect(x, 127.0f, 22.0f, 15.0f,
+                      i == (size_t)state->preview_theme.accent ? COLOR_TEXT : COLOR_BORDER,
+                      i == (size_t)state->preview_theme.accent ? 2.0f : 1.0f);
+    }
+    pspl_text_draw(368.0f, 105.0f, "L/R", 1, COLOR_ACCENT);
+
+    if (state->settings_error)
+        pspl_text_draw_centered(36.0f, 154.0f, 408.0f, "SAVE FAILED - TRY AGAIN", 1, COLOR_ACCENT);
+    draw_settings_row(176.0f, 27.0f, state->settings_selected == 2U);
+    pspl_text_draw_centered(36.0f, 182.0f, 408.0f, "APPLY", 1,
+                            state->settings_selected == 2U ? COLOR_TEXT : COLOR_MUTED);
+    draw_settings_row(207.0f, 27.0f, state->settings_selected == 3U);
+    pspl_text_draw_centered(36.0f, 213.0f, 408.0f, "CANCEL", 1,
+                            state->settings_selected == 3U ? COLOR_TEXT : COLOR_MUTED);
+    pspl_gfx_fill_rect(0.0f, 250.0f, 480.0f, 22.0f, COLOR_PANEL);
+    pspl_gfx_fill_rect(0.0f, 250.0f, 480.0f, 1.0f, COLOR_BORDER);
+    pspl_text_draw(12.0f, 253.0f, "D-PAD MOVE", 1, COLOR_MUTED);
+    pspl_text_draw(130.0f, 253.0f, "L/R CHANGE", 1, COLOR_ACCENT);
+    pspl_text_draw(246.0f, 253.0f, "X SELECT", 1, COLOR_TEXT);
+    pspl_text_draw(334.0f, 253.0f, "O CANCEL", 1, COLOR_MUTED);
 }
 
 static void draw_grid(const pspl_library_t *library, const ui_state_t *state,
@@ -247,7 +346,7 @@ static void draw_list(const pspl_library_t *library, const ui_state_t *state,
         int selected = i == state->navigation.selected;
         pspl_gfx_fill_rect(8.0f, y, 464.0f, 29.0f, selected ? COLOR_SELECTED : COLOR_PANEL);
         pspl_gfx_rect(8.0f, y, 464.0f, 29.0f, selected ? COLOR_SELECTED_BORDER : COLOR_BORDER, 1.0f);
-        pspl_image_draw(images, game, 14.0f, y + 3.0f, 23.0f, 23.0f);
+        pspl_image_draw_compact(images, game, 14.0f, y + 3.0f, 23.0f, 23.0f);
         pspl_format_duration(game->total_seconds, duration, sizeof(duration));
         duration_width = ui_text_width(duration, 1);
         duration_x = 464.0f - duration_width;
@@ -400,6 +499,9 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
     }
     memset(&state, 0, sizeof(state));
     pspl_navigation_init(&state.navigation);
+    pspl_theme_config_defaults(&state.saved_theme);
+    (void)pspl_theme_config_load(PSPL_THEME_CONFIG_PATH, &state.saved_theme);
+    state.preview_theme = state.saved_theme;
     pspl_navigation_repeat_init(&repeat);
     if (library->game_count > indices_capacity) {
         indices = (size_t *)realloc(indices, library->game_count * sizeof(*indices));
@@ -431,12 +533,16 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             pspl_image_cache_begin_frame(&images);
             if (pspl_gfx_begin(&gfx) != 0) break;
             pspl_gfx_clear(COLOR_BG);
-            if (state.detail) draw_detail(library, &state, indices, count, &images);
+            if (state.overlay == UI_OVERLAY_SETTINGS) draw_settings(&state);
             else {
-                draw_header(&state, demo_mode, (size_t)count, page, pages);
-                if (state.navigation.grid) draw_grid(library, &state, indices, (size_t)count, &images);
-                else draw_list(library, &state, indices, (size_t)count, &images);
-                draw_footer(&state);
+                if (state.detail) draw_detail(library, &state, indices, count, &images);
+                else {
+                    draw_header(&state, demo_mode, (size_t)count, page, pages);
+                    if (state.navigation.grid) draw_grid(library, &state, indices, (size_t)count, &images);
+                    else draw_list(library, &state, indices, (size_t)count, &images);
+                    draw_footer(&state);
+                }
+                if (state.overlay == UI_OVERLAY_MENU) draw_main_menu(&state);
             }
             pspl_gfx_end(&gfx);
             dirty = 0;
@@ -451,45 +557,137 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                 dirty = 1;
         }
         sceCtrlReadBufferPositive(&pad, 1);
-        if ((pad.Buttons & PSP_CTRL_TRIANGLE) && !(previous_buttons & PSP_CTRL_TRIANGLE)) break;
-        if ((pad.Buttons & PSP_CTRL_SELECT) && !(previous_buttons & PSP_CTRL_SELECT) && !state.detail) {
+        if ((pad.Buttons & PSP_CTRL_TRIANGLE) && !(previous_buttons & PSP_CTRL_TRIANGLE)) {
+            if (state.overlay == UI_OVERLAY_MENU) {
+                state.overlay = UI_OVERLAY_NONE;
+                dirty = 1;
+            } else if (state.overlay == UI_OVERLAY_SETTINGS) {
+                pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
+                state.preview_theme = state.saved_theme;
+                state.settings_error = 0;
+                state.overlay = UI_OVERLAY_NONE;
+                dirty = 1;
+            } else if (!state.detail) {
+                state.overlay = UI_OVERLAY_MENU;
+                state.menu_selected = 0;
+                pspl_navigation_repeat_init(&repeat);
+                dirty = 1;
+            } else {
+                break;
+            }
+        } else if (state.overlay == UI_OVERLAY_MENU) {
+            unsigned int direction = pspl_navigation_repeat(
+                &repeat, navigation_direction(pad.Buttons), input_time_us());
+            if ((direction & PSPL_NAV_UP) != 0U && state.menu_selected > 0U) {
+                --state.menu_selected;
+                dirty = 1;
+            } else if ((direction & PSPL_NAV_DOWN) != 0U && state.menu_selected < 1U) {
+                ++state.menu_selected;
+                dirty = 1;
+            }
+            if ((pad.Buttons & PSP_CTRL_CIRCLE) && !(previous_buttons & PSP_CTRL_CIRCLE)) {
+                state.overlay = UI_OVERLAY_NONE;
+                pspl_navigation_repeat_init(&repeat);
+                dirty = 1;
+            } else if ((pad.Buttons & PSP_CTRL_CROSS) && !(previous_buttons & PSP_CTRL_CROSS)) {
+                if (state.menu_selected == 0U) {
+                    state.preview_theme = state.saved_theme;
+                    state.settings_selected = 0U;
+                    state.settings_error = 0;
+                    state.overlay = UI_OVERLAY_SETTINGS;
+                    pspl_navigation_repeat_init(&repeat);
+                } else {
+                    break;
+                }
+                dirty = 1;
+            }
+        } else if (state.overlay == UI_OVERLAY_SETTINGS) {
+            unsigned int direction = pspl_navigation_repeat(
+                &repeat, navigation_direction(pad.Buttons), input_time_us());
+            if ((direction & PSPL_NAV_UP) != 0U && state.settings_selected > 0U) {
+                --state.settings_selected;
+                dirty = 1;
+            } else if ((direction & PSPL_NAV_DOWN) != 0U && state.settings_selected < 3U) {
+                ++state.settings_selected;
+                dirty = 1;
+            }
+            if ((direction & (PSPL_NAV_LEFT | PSPL_NAV_RIGHT)) != 0U) {
+                int change = (direction & PSPL_NAV_RIGHT) != 0U ? 1 : -1;
+                if (state.settings_selected == 0U) {
+                    state.preview_theme.mode = state.preview_theme.mode == PSPL_THEME_DARK
+                        ? PSPL_THEME_LIGHT : PSPL_THEME_DARK;
+                    pspl_theme_set(state.preview_theme.mode, state.preview_theme.accent);
+                    state.settings_error = 0;
+                    dirty = 1;
+                } else if (state.settings_selected == 1U) {
+                    int next = (int)state.preview_theme.accent + change;
+                    if (next < PSPL_THEME_AMBER) next = PSPL_THEME_ACCENT_COUNT - 1;
+                    if (next >= PSPL_THEME_ACCENT_COUNT) next = PSPL_THEME_AMBER;
+                    state.preview_theme.accent = (pspl_theme_accent_t)next;
+                    pspl_theme_set(state.preview_theme.mode, state.preview_theme.accent);
+                    state.settings_error = 0;
+                    dirty = 1;
+                }
+            }
+            if ((pad.Buttons & PSP_CTRL_CIRCLE) && !(previous_buttons & PSP_CTRL_CIRCLE)) {
+                pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
+                state.preview_theme = state.saved_theme;
+                state.settings_error = 0;
+                state.overlay = UI_OVERLAY_NONE;
+                pspl_navigation_repeat_init(&repeat);
+                dirty = 1;
+            } else if ((pad.Buttons & PSP_CTRL_CROSS) && !(previous_buttons & PSP_CTRL_CROSS)) {
+                if (state.settings_selected == 2U) {
+                    if (pspl_theme_config_save(PSPL_THEME_CONFIG_PATH, &state.preview_theme) == 0) {
+                        state.saved_theme = state.preview_theme;
+                        state.settings_error = 0;
+                        state.overlay = UI_OVERLAY_NONE;
+                        pspl_navigation_repeat_init(&repeat);
+                        dirty = 1;
+                    } else {
+                        state.settings_error = 1;
+                        dirty = 1;
+                    }
+                } else if (state.settings_selected == 3U) {
+                    pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
+                    state.preview_theme = state.saved_theme;
+                    state.settings_error = 0;
+                    state.overlay = UI_OVERLAY_NONE;
+                    pspl_navigation_repeat_init(&repeat);
+                    dirty = 1;
+                }
+            }
+        } else if ((pad.Buttons & PSP_CTRL_SELECT) && !(previous_buttons & PSP_CTRL_SELECT) && !state.detail) {
             pspl_navigation_toggle_view(&state.navigation);
             dirty = 1;
-        }
-        if ((pad.Buttons & PSP_CTRL_START) && !(previous_buttons & PSP_CTRL_START) && !state.detail) {
+        } else if ((pad.Buttons & PSP_CTRL_START) && !(previous_buttons & PSP_CTRL_START) && !state.detail) {
             if (pspl_navigation_change_sort(&state.navigation, library, indices,
                                             indices_capacity, count_size,
                                             &count_size) != 0) break;
             dirty = 1;
-        }
-        if ((pad.Buttons & PSP_CTRL_LTRIGGER) && !(previous_buttons & PSP_CTRL_LTRIGGER) && !state.detail) {
+        } else if ((pad.Buttons & PSP_CTRL_LTRIGGER) && !(previous_buttons & PSP_CTRL_LTRIGGER) && !state.detail) {
             if (pspl_navigation_change_filter(&state.navigation, -1, library, indices,
                                               indices_capacity, count_size,
                                               &count_size) != 0) break;
             dirty = 1;
-        }
-        if ((pad.Buttons & PSP_CTRL_RTRIGGER) && !(previous_buttons & PSP_CTRL_RTRIGGER) && !state.detail) {
+        } else if ((pad.Buttons & PSP_CTRL_RTRIGGER) && !(previous_buttons & PSP_CTRL_RTRIGGER) && !state.detail) {
             if (pspl_navigation_change_filter(&state.navigation, 1, library, indices,
                                               indices_capacity, count_size,
                                               &count_size) != 0) break;
             dirty = 1;
-        }
-        if ((pad.Buttons & PSP_CTRL_CROSS) && !(previous_buttons & PSP_CTRL_CROSS) && !state.detail) {
+        } else if ((pad.Buttons & PSP_CTRL_CROSS) && !(previous_buttons & PSP_CTRL_CROSS) && !state.detail) {
             state.detail = 1;
             dirty = 1;
-        }
-        if ((pad.Buttons & PSP_CTRL_CIRCLE) && !(previous_buttons & PSP_CTRL_CIRCLE) && state.detail) {
+        } else if ((pad.Buttons & PSP_CTRL_CIRCLE) && !(previous_buttons & PSP_CTRL_CIRCLE) && state.detail) {
             state.detail = 0;
             dirty = 1;
-        }
-        if ((pad.Buttons & PSP_CTRL_SQUARE) && !(previous_buttons & PSP_CTRL_SQUARE)) {
+        } else if ((pad.Buttons & PSP_CTRL_SQUARE) && !(previous_buttons & PSP_CTRL_SQUARE)) {
             generate_test_session(library, indices, count, state.navigation.selected);
             if (!demo_mode) pspl_storage_save(database_path, library);
             if (pspl_navigation_refresh(&state.navigation, library, indices,
                                         indices_capacity, &count_size) != 0) break;
             dirty = 1;
-        }
-        if (!state.detail) {
+        } else if (!state.detail) {
             unsigned int direction = pspl_navigation_repeat(
                 &repeat, navigation_direction(pad.Buttons), input_time_us());
             if (direction != 0) {

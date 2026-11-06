@@ -4,6 +4,7 @@
 #include "psplibrary/navigation.h"
 #include "psplibrary/demo.h"
 #include "psplibrary/theme.h"
+#include "psplibrary/theme_config.h"
 #include "psplibrary/text_layout.h"
 
 #include <assert.h>
@@ -708,6 +709,45 @@ static void test_visual_polish_helpers(void)
     assert(strcmp(pspl_theme_accent_name(PSPL_THEME_CRIMSON), "CRIMSON") == 0);
 }
 
+static void test_theme_config(void)
+{
+    const char *path = "test_theme_config.ini";
+    pspl_theme_config_t config;
+    FILE *file;
+
+    remove(path);
+    pspl_theme_config_defaults(&config);
+    assert(config.mode == PSPL_THEME_DARK && config.accent == PSPL_THEME_AMBER);
+    assert(pspl_theme_config_load(path, &config) == -1);
+    assert(config.mode == PSPL_THEME_DARK && config.accent == PSPL_THEME_AMBER);
+
+    config.mode = PSPL_THEME_LIGHT;
+    config.accent = PSPL_THEME_VIOLET;
+    assert(pspl_theme_config_save(path, &config) == 0);
+    pspl_theme_config_defaults(&config);
+    assert(pspl_theme_config_load(path, &config) == 0);
+    assert(config.mode == PSPL_THEME_LIGHT && config.accent == PSPL_THEME_VIOLET);
+
+    file = fopen(path, "wb");
+    assert(file != NULL);
+    assert(fputs("version=9\ntheme=light\naccent=violet\n", file) >= 0);
+    assert(fclose(file) == 0);
+    config.mode = PSPL_THEME_LIGHT;
+    config.accent = PSPL_THEME_ROSE;
+    assert(pspl_theme_config_load(path, &config) == -2);
+    assert(config.mode == PSPL_THEME_DARK && config.accent == PSPL_THEME_AMBER);
+
+    file = fopen(path, "wb");
+    assert(file != NULL);
+    assert(fputs("version=1\ntheme=dark\naccent=unknown\n", file) >= 0);
+    assert(fclose(file) == 0);
+    assert(pspl_theme_config_load(path, &config) == -2);
+    assert(config.mode == PSPL_THEME_DARK && config.accent == PSPL_THEME_AMBER);
+    remove(path);
+    remove("test_theme_config.ini.tmp");
+    remove("test_theme_config.ini.bak");
+}
+
 static void test_font_atlas_assets(void)
 {
     unsigned char header[28];
@@ -824,6 +864,7 @@ int main(void)
     test_large_demo_fixture();
     test_cover_assets_are_runtime_sized();
     test_visual_polish_helpers();
+    test_theme_config();
     test_font_atlas_assets();
     puts("PSP Library core tests: OK");
     return 0;

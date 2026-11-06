@@ -19,6 +19,8 @@ void pspl_image_cache_begin_frame(pspl_image_cache_t *cache);
 int pspl_image_cache_load_path(pspl_image_cache_t *cache, const char *path);
 void pspl_image_draw(pspl_image_cache_t *cache, const pspl_game_t *game,
                      float x, float y, float width, float height);
+void pspl_image_draw_compact(pspl_image_cache_t *cache, const pspl_game_t *game,
+                             float x, float y, float width, float height);
 void pspl_image_draw_path(pspl_image_cache_t *cache, const char *path,
                           float x, float y, float width, float height,
                           const char *fallback_label);
