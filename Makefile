@@ -14,6 +14,6 @@ LIBS = -lpspgu -lpng -lz
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = PSP Library
-PSP_EBOOT_ICON = NULL
+PSP_EBOOT_ICON = plugin/icon.png
 
 include $(PSPSDK)/lib/build.mak

@@ -37,7 +37,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 
 create_pbp_file(
     TARGET ${PROJECT_NAME}
-    ICON_PATH NULL
+    ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/plugin/icon.png"
     BACKGROUND_PATH NULL
     PREVIEW_PATH NULL
     TITLE "PSP Library"

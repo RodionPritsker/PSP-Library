@@ -17,6 +17,7 @@ int rom_source_path(const char *boot, char out[256])
 {
     const char *file = NULL, *p;
     int frog = 0;
+    out[0] = 0;
     if (!prefix(boot, "ms0:/psp/game/")) return ROM_NONE;
     for (p = boot; *p; ++p) {
         if (prefix(p, "/retroarch/") || prefix(p, "_libretro.pbp")) {
@@ -30,7 +31,7 @@ int rom_source_path(const char *boot, char out[256])
         (size_t)(file - boot) > 256 - sizeof("lastPlayed")) return ROM_NONE;
     memcpy(out, boot, (size_t)(file - boot));
     strcpy(out + (file - boot), "lastPlayed");
-    /* An unrecognized folder must already have this marker or FrogGBA.CFG. */
+    /* Other folders are checked for FrogGBA.CFG by the caller. */
     return frog ? ROM_LAST : ROM_NONE;
 }
 

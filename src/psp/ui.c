@@ -73,6 +73,8 @@ static void format_playtime(uint64_t seconds, char output[24])
 {
     if (seconds && seconds < 60)
         snprintf(output, 24, "%u SEC", (unsigned)seconds);
+    else if (seconds >= 60 && seconds < 3600)
+        snprintf(output, 24, "%uM %02uS", (unsigned)(seconds / 60), (unsigned)(seconds % 60));
     else if (seconds <= UINT32_MAX)
         pspl_format_duration((uint32_t)seconds, output, 24);
     else

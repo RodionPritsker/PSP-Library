@@ -1,6 +1,6 @@
-# PSP Library v0.9
+# PSP Library v1.0
 
-PSP Library is an offline game-activity diary. The Street build includes an experimental background PRX for PSP games and PS1 via POPS on PSP Street E1000 with 6.60 PRO-C + Infinity 2. The library imports sessions locally when opened. PPSSPP can run the app and a separate recorder test with simulated launch information. The actual CFW plugin still needs hardware validation.
+An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. v1.0 adds an optional Game-column XMB entry and records individual ROMs in FrogGBA and compatible RetroArch configurations. The owner confirmed PSP recording on v0.9. The new build, including the XMB integration, still needs hardware validation.
 
 The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
@@ -31,6 +31,7 @@ plugin/              GAME and POPS kernel PRX, install guide and config examples
 assets/fonts/        Generated Noto Sans SDF/T8 atlas and license notices
 covers/              Original test covers used by the demo fixtures
 tools/               Build-time atlas generator
+xmb/                 Optional independent GPLv3+ XMB launcher and source notices
 tests/               Host-side core/storage/tracker tests
 tests/capture/       Test-only user-mode recorder with synthetic media
 scripts/             PPSSPP ZIP packaging and Windows emulator checks
@@ -42,6 +43,7 @@ The reproducible PSP build uses the official PSPDEV toolchain:
 
 ```sh
 make -C plugin all
+make -C xmb all
 mkdir -p build/capture
 cd build
 psp-cmake ..
@@ -51,7 +53,7 @@ psp-cmake ../../tests/capture
 make -j2
 ```
 
-This creates `plugin/pspltracker.prx`, `build/EBOOT.PBP` and a test-only `build/capture/EBOOT.PBP`. The root `Makefile` is also available for a direct PSPSDK build. The PSP target links the GU, PNG, and zlib libraries supplied by PSPDEV.
+This creates `plugin/pspltracker.prx`, `xmb/psplxmb.prx`, `build/EBOOT.PBP` and a test-only `build/capture/EBOOT.PBP`. The root `Makefile` is also available for a direct PSPSDK build. The PSP target links the GU, PNG, and zlib libraries supplied by PSPDEV.
 
 ### Font atlas generation
 
@@ -65,19 +67,30 @@ powershell -ExecutionPolicy Bypass -File .\tools\build_font_atlas.ps1 `
 
 The generator emits a grayscale SDF as an 8-bit T8 texture plus a compact lookup/metrics file. Runtime drawing uses the PSP GU T8 path and a 256-entry CLUT; it performs no per-glyph heap allocation. If either resource is missing, the UI remains safe and uses an outline fallback.
 
-GitHub Actions runs the host tests, builds all three binaries in `pspdev/pspdev:latest`, checks for unresolved PRX symbols and packages the app with its fonts, covers and test-mode flag example. The recorder test binary stays outside the installation ZIPs.
+GitHub Actions runs the host tests, builds all four binaries in `pspdev/pspdev:latest`, checks for unresolved PRX symbols and packages the app with its fonts, covers and test-mode flag example. The recorder test binary stays outside the installation ZIPs.
 
 ## Installation and data
 
 ### PSP Street
 
-Use **psp-library-street-6.60.zip**. See [the Russian installation and rollback guide](plugin/INSTALL-RU.txt). Back up `seplugins` and `PSP/SAVEDATA/PSPLIBRARY` before merging both folders from the ZIP into the root of the memory stick. Add `ms0:/seplugins/pspltracker.prx 1` once per file in `seplugins/GAME.TXT` (PSP), then `seplugins/POPS.TXT` (PS1). Use the supplied examples only if the corresponding lists are absent. Leave VSH untouched. Reboot after changing the lists. To disable, set the trailing 1 to 0 for this plugin and reboot.
+Use **psp-library-street-6.60.zip**. Read the [Russian installation and rollback guide](plugin/INSTALL-RU.txt). Back up `seplugins`, `PSP/GAME/PSPLIBRARY` and `PSP/SAVEDATA/PSPLIBRARY` first. Merge the ZIP with the card root. No active plugin lists or databases are included.
+
+- On Windows, run `Setup-PSPLibrary.ps1` from the card root and choose 1 to back up the lists, enable the tracker and XMB modules and move the application outside the regular games listing. Choose 2 to restore the normal launcher and leave tracking enabled. Restore before extracting another upgrade.
+- Manually add `ms0:/seplugins/pspltracker.prx 1` once in GAME.TXT and POPS.TXT in seplugins. The regular EBOOT works independently.
+- For direct launch, add `ms0:/seplugins/psplxmb.prx 1` once in VSH.TXT. It registers PSP Library above Memory Stick using the stock item artwork. The custom books icon belongs to the EBOOT. To remove the duplicate in the regular game list, move the entire app folder to `ms0:/PSP/PSPLIBRARY`. The shortcut accepts both paths. Leave SAVEDATA untouched.
+- Fully restart after changes. To roll back, change the last 1 on the launcher line to 0 and move the app back under GAME. In case of boot trouble, power off and use a card reader. Avoid running other XMB menu modifiers concurrently. The optional module is restricted to Street model 10 and firmware 6.60. It adapts [Game Categories Lite](https://github.com/codestation/gclite) for one shortcut. The ZIP includes corresponding source and license in XMB-source. It makes no writes to flash.
 
 Play a supported game for a minute, return to XMB and open PSP Library. **Triangle → TRACKER** shows the import result. FOUND checks only the file on the card. Confirm a new real session in MY LIBRARY. Remove `test100.flag` before this check.
 
 The plugin reads DISC_ID, TITLE and DISC_VERSION from PARAM.SFO on the mounted game disc or in a PBP, and caches ICON0.PNG in `PSP/SAVEDATA/PSPLIBRARY/icons`. A valid disc ID is required. The recorder initially waits about 12 seconds for discs or 3 seconds for PBPs. Short launches may be missed. Sampling gaps over three seconds, including long suspends, are excluded. Pauses inside a game still count. A journal in `inbox` alternates between two 512-byte CRC-protected records every 15 seconds after detection. A clean stop also tries to save the tail. Forced exits can lose the last interval, and storage failures may lose more.
 
 The app reads up to 128 journals per normal launch, ignores invalid records, and verifies the saved database before clearing imported files. Reopening after an interrupted import skips sessions with the same game, start and duration. Preserve the whole save directory if import fails. TEST 100 leaves the queue alone. Removing the original game leaves its history and cached image intact.
+
+### ROM detection
+
+The GAME recorder takes an initial snapshot and polls only the selected emulator's metadata once per second. It recognizes FrogGBA by its directory (Gameboy Advance or FrogGBA) or FROGGBA.CFG and reads lastPlayed plus new load lines from froggba_debug.log in the emulator or roms directory. For RetroArch in PSP/GAME/RetroArch or a *_libretro.PBP core, enable uncompressed history at `ms0:/PSP/RETROARCH/content_history.lpl`. The first entry must contain a plain absolute ms0 path in the first 4 KiB. Supported raw files are .gba, .gb, .gbc, .nes, .sfc and .smc. ZIP members, compressed playlists and arbitrary other emulators are outside this scope.
+
+Time starts on a new observable load event for an accessible ROM. Returning to the emulator menu may continue the timer until a switch or exit. A failed boot after a signal can count, and a repeated load without metadata changes can be missed. ROM keys use the platform and a CRC32 sample of the size and up to 8 KiB from both ends combined. Renames can keep history. Revisions with matching samples can collide. No user ROMs, emulator binaries or BIOS files are distributed.
 
 ### App only and PPSSPP
 
@@ -127,7 +140,7 @@ The packaged `PSP/SAVEDATA/PSPLIBRARY/test100.flag.example` can be renamed to `t
 - Square: add 45 seconds in DEMO or TEST 100. Only the corresponding fixture database is written. Square has no effect in MY LIBRARY.
 - Triangle: open the main menu from the library or a game, or dismiss the active menu
 
-**Statistics** opens on the current platform. Use L/R to browse platforms without changing the library selection. The bars show each game's play time relative to the longest one on that platform. Totals use stored game counters. The history pages show available records, which can be fewer than the stored session count in imported data. Totals use hours and minutes, with seconds for sub-minute values. History durations include seconds.
+**Statistics** opens on the current platform. Use L/R to browse platforms without changing the library selection. The bars show each game's play time relative to the longest one on that platform. Totals use stored game counters. The history pages show available records, which can be fewer than the stored session count in imported data. Totals under an hour show seconds. Longer totals use hours and minutes. History durations include seconds.
 
 **Settings** previews Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson. Change a value with Left/Right, L/R or X. Apply saves `config.ini`. Cancel, Circle and Triangle discard changes. Choose **Exit PSP Library** from the main menu to quit.
 
@@ -135,7 +148,7 @@ Selection is remembered independently for every platform filter, including when 
 
 ## Covers
 
-`pspl_game_t.cover_path` remains the source of truth and is stored in PSPLIB 2 without a format change. Relative paths are resolved below `ms0:/PSP/GAME/PSPLIBRARY/`; absolute `ms0:/` and `ef0:/` paths are also accepted.
+`pspl_game_t.cover_path` remains the source of truth and is stored in PSPLIB 2 without a format change. Relative paths are resolved from the EBOOT directory. Absolute `ms0:/` and `ef0:/` paths are also accepted.
 
 Use non-interlaced PNG files up to 2048×2048. The decoder reads one row at a time and scales the image to fit 128×176. It loads at most one new path after each synchronized frame. Eight cache slots hold textures or failed lookups. Missing, invalid and unsupported files use a placeholder. Restart the application to retry a replaced file.
 
@@ -149,7 +162,7 @@ Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic
 
 ## Compatibility
 
-v0.9 preserves the following features.
+v1.0 preserves the following features.
 
 - PSPLIB 2 and migration from legacy databases
 - dynamic game/session storage, CRC validation, and `.bak` recovery
@@ -157,7 +170,7 @@ v0.9 preserves the following features.
 - the existing canonical PSP identity behavior
 - the independent PSPLIB theme configuration (it never changes `library.db`, `demo.db`, `test100.db`, or PSPLIB 2)
 
-Launching games, tracking individual ROMs inside emulators, achievements and online services remain out of scope.
+Launching games, achievements and online services remain out of scope.
 
 ## Tests and verification
 
@@ -178,10 +191,12 @@ Run with a trusted package, a desktop session and PPSSPP for Windows (tested wit
 
 ```powershell
 python -m pip install websocket-client Pillow
-python scripts/test_ppsspp.py D:/PPSSPP release/v0.9/psp-library-ppsspp.zip build/ppsspp-check
-python scripts/test_tracker.py D:/PPSSPP release/v0.9/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
+python scripts/test_ppsspp.py D:/PPSSPP release/v1.0/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_tracker.py D:/PPSSPP release/v1.0/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
+python scripts/test_rom.py D:/PPSSPP release/v1.0/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
+./scripts/test_setup.ps1 -Zip release/v1.0/psp-library-street-6.60.zip
 ```
 
-The second command runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.
+The ROM test replays emulator file events and boots the moved EBOOT. The setup test exercises conflict detection, backups, repeated installation and rollback on a disposable directory. The recorder test runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.
 
 The checks cover the demo, filters, sorting, session history, statistics, theme previews and restart, failed saves, TEST 100, a synthetic user database, backup recovery, broken covers and cache eviction. Review captures for legibility and clipping. Validate VRAM behavior, input response and memory stick timing separately on a physical PSP before describing a build as hardware-validated.

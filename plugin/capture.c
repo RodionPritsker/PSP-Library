@@ -121,7 +121,8 @@ static int checkpoint(const char *queue, tracker_record *r, unsigned slot)
 typedef struct {
     char path[280];
     int mode;
-    SceOff size;
+    unsigned retries;
+    SceOff size, offset;
     ScePspDateTime time;
 } rom_marker;
 
@@ -131,7 +132,14 @@ static int changed(rom_marker *m, int baseline)
 {
     SceIoStat st;
     if (sceIoGetstat(m->path, &st) < 0 || st.st_size <= 0) return 0;
-    if (m->size == st.st_size && !memcmp(&m->time, &st.sce_st_mtime, sizeof(m->time))) return 0;
+    if (m->size == st.st_size && !memcmp(&m->time, &st.sce_st_mtime, sizeof(m->time)))
+        return m->retries > 0 && m->retries < 3;
+    m->retries = 0;
+    if (m->mode == ROM_FROG_LOG) {
+        /* Older events in an appended debug log must never restart a ROM. */
+        m->offset = st.st_size > m->size ? m->size : 0;
+        if (st.st_size - m->offset > 1024) m->offset = st.st_size - 1024;
+    }
     m->size = st.st_size;
     m->time = st.sce_st_mtime;
     return !baseline;
@@ -141,12 +149,11 @@ static int read_marker(rom_marker *m, tracker_record *r)
 {
     SceUID fd = sceIoOpen(m->path, PSP_O_RDONLY, 0);
     int bytes = -1;
-    if (fd < 0) return 0;
-    if (m->mode != ROM_FROG_LOG || m->size <= 1024 ||
-        sceIoLseek(fd, -1024, PSP_SEEK_END) >= 0)
+    if (fd < 0) return -1;
+    if (!m->offset || sceIoLseek(fd, m->offset, PSP_SEEK_SET) == m->offset)
         bytes = sceIoRead(fd, scratch, m->mode == ROM_RETRO ? 4096 : 1024);
     sceIoClose(fd);
-    if (bytes <= 0) return 0;
+    if (bytes <= 0) return -1;
     scratch[bytes] = 0;
     return rom_path((const char *)scratch, m->mode, r);
 }
@@ -198,21 +205,32 @@ static int watch_roms(rom_marker *markers, unsigned count, volatile int *stop)
         if (!now) continue;
         if (active.start) record_sample(&active, &last, now);
         for (i = 0; i < count && !*stop; ++i) {
+            int status;
             if (!changed(&markers[i], 0)) continue;
             memset(&candidate, 0, sizeof(candidate));
-            if (!read_marker(&markers[i], &candidate)) {
+            status = read_marker(&markers[i], &candidate);
+            if (status < 0) {
+                ++markers[i].retries;
+                continue;
+            }
+            if (!status) {
                 /* A new unsupported selection must not continue an old timer. */
                 if (markers[i].mode == ROM_FROG_LOG) continue;
+                candidate.platform = 0;
             } else {
-                if (active.start && !strcmp(active.pbp_path, candidate.pbp_path)) continue;
+                if (active.start && !strcmp(active.pbp_path, candidate.pbp_path)) {
+                    markers[i].retries = 0;
+                    continue;
+                }
                 if (!identify_rom(&candidate)) {
                     /* A writer may still have the ROM open exclusively. */
-                    markers[i].size = 0;
+                    ++markers[i].retries;
                     continue;
                 }
             }
+            markers[i].retries = 0;
             if (active.start && active.seconds > saved && !checkpoint(queue, &active, slot)) {
-                markers[i].size = 0;
+                ++markers[i].retries;
                 continue;
             }
             active.start = 0;

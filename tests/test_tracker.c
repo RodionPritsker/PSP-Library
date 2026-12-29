@@ -1,9 +1,80 @@
 #include "../src/tracker/import.h"
 #include "../src/tracker/metadata.h"
+#include "../src/tracker/rom.h"
+#include "../xmb/menu.h"
 #include "psplibrary/storage.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+static void test_menu(void)
+{
+    MenuItem ms = {0}, entry = {0};
+    assert(supported(0x06060010, 10));
+    assert(!supported(0x06060110, 10) && !supported(0x06060010, 4));
+    assert(!make_item(5, NULL, &entry) && !make_item(5, &ms, &entry));
+    ms.id = 12;
+    ms.context = 42;
+    strcpy(ms.text, "msgshare_ms");
+    assert(!make_item(2, &ms, &entry));
+    assert(make_item(5, &ms, &entry));
+    assert(!strcmp(entry.text, LIBRARY_TEXT) && entry.id != ms.id && !entry.context);
+    assert(is_library(entry.action, entry.arg) && !is_library(ms.action, ms.arg));
+    assert(!is_library(0, entry.arg) && !is_library(entry.action, 1));
+    assert(ms.id == 12 && ms.context == 42 && !strcmp(ms.text, "msgshare_ms"));
+}
+
+static void test_roms(void)
+{
+    char source[256] = {0};
+    unsigned char bytes[16] = {0};
+    tracker_record r = {0};
+    pspl_library_t lib;
+    int i;
+    static const char *names[] = {"ms0:/a.gba", "ms0:/a.gb", "ms0:/a.gbc",
+                                  "ms0:/a.nes", "ms0:/a.sfc", "ms0:/a.SMC"};
+    assert(rom_source_path("ms0:/PSP/GAME/Gameboy Advance/EBOOT.PBP", source) == ROM_LAST);
+    assert(!strcmp(source, "ms0:/PSP/GAME/Gameboy Advance/lastPlayed"));
+    assert(rom_source_path("ms0:/PSP/GAME/RetroArch/cores/snes_libretro.PBP", source) == ROM_RETRO);
+    assert(!strcmp(source, "ms0:/PSP/RETROARCH/content_history.lpl"));
+    assert(!rom_source_path("ms0:/PSP/GAME/EXAMPLE/EBOOT.PBP", source));
+    for (i = 0; i < 6; ++i) {
+        assert(rom_path(names[i], ROM_LAST, &r));
+        assert(r.platform == (unsigned)(i == 5 ? PSPL_PLATFORM_SNES : PSPL_PLATFORM_GBA + i));
+    }
+    assert(!rom_path("ms0:/../bad.gba", ROM_LAST, &r));
+    assert(!rom_path("ms0:/evil.zip#foo.gba", ROM_LAST, &r));
+    assert(!rom_path("flash0:/bad.gba", ROM_LAST, &r));
+    assert(!rom_path("{\"items\":[{\"path\":\"ms0:/a.zip\"},{\"path\":\"ms0:/b.gb\"}]}",
+                     ROM_RETRO, &r));
+    assert(rom_path("{\"items\": [ {\"path\": \"ms0:\\/Alpha.nes\"} ]}", ROM_RETRO, &r));
+    assert(r.platform == PSPL_PLATFORM_NES && !strcmp(r.title, "Alpha"));
+    assert(rom_path("load_gamepak: Starting to load game: ms0:/old.gba\n"
+                    "load_gamepak: Saving last played game with full path: ms0:/ROM/Orbit.GBA\r\n",
+                    ROM_FROG_LOG, &r));
+    assert(!strcmp(r.title, "Orbit"));
+    r.magic = RECORD_MAGIC;
+    r.start = 500;
+    r.seconds = 177;
+    rom_identity(&r, bytes, sizeof(bytes), 1024);
+    r.checksum = record_checksum(&r);
+    pspl_library_init(&lib);
+    assert(import_record(&lib, &r) == 1 && import_record(&lib, &r) == 0);
+    r.start = 888;
+    assert(rom_path("ms0:/other/Renamed.gba", ROM_LAST, &r));
+    rom_identity(&r, bytes, sizeof(bytes), 1024);
+    r.checksum = record_checksum(&r);
+    assert(import_record(&lib, &r) == 1 && lib.game_count == 1);
+    assert(lib.games[0].total_seconds == 354);
+    bytes[0] = 1;
+    rom_identity(&r, bytes, sizeof(bytes), 1024);
+    r.checksum = record_checksum(&r);
+    assert(import_record(&lib, &r) == 1 && lib.game_count == 2);
+    r.platform = PSPL_PLATFORM_PSP;
+    r.checksum = record_checksum(&r);
+    assert(!record_valid(&r));
+    pspl_library_free(&lib);
+}
 
 static void test_media(void)
 {
@@ -54,6 +125,9 @@ void test_tracker_import(void)
     uint32_t last = 100;
     char icon[PSPL_COVER_PATH_LEN];
     test_media();
+    test_menu();
+    test_roms();
+    puts("ROM metadata, import, identity and XMB menu routing: OK");
     r->magic = RECORD_MAGIC;
     r->platform = PSPL_PLATFORM_PSP;
     strcpy(r->disc_id, "ULUS-10509");
