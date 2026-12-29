@@ -8,17 +8,7 @@
 
 #define PSPL_STORAGE_LINE_SIZE 1200
 
-static uint32_t crc32_update(uint32_t crc, const unsigned char *data, size_t length)
-{
-    size_t i;
-    int bit;
-    for (i = 0; i < length; ++i) {
-        crc ^= data[i];
-        for (bit = 0; bit < 8; ++bit)
-            crc = (crc >> 1) ^ (0xEDB88320U & (uint32_t)-(int)(crc & 1U));
-    }
-    return crc;
-}
+#include "crc.h"
 
 static int write_payload_line(FILE *file, uint32_t *crc, const char *format, ...)
 {

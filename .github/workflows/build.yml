@@ -33,7 +33,21 @@ jobs:
             -v "$GITHUB_WORKSPACE:/source" \
             -w /source \
             pspdev/pspdev:latest \
-            sh -c 'rm -rf build && mkdir build && cd build && psp-cmake .. && make -j2 && test -s EBOOT.PBP'
+            sh -ec '
+              mkdir -p build/capture
+              make -C plugin -j2 all
+              test -s plugin/pspltracker.prx
+              psp-nm -u plugin/pspltracker.elf
+              psp-size plugin/pspltracker.elf
+              cp plugin/pspltracker.prx build/
+              cd build
+              psp-cmake ..
+              make -j2
+              test -s EBOOT.PBP
+              cd capture
+              psp-cmake ../../tests/capture
+              make -j2
+              test -s EBOOT.PBP'
 
       - name: Prepare PPSSPP installation ZIP
         run: |
@@ -56,8 +70,10 @@ jobs:
       - name: Upload EBOOT and PPSSPP package
         uses: actions/upload-artifact@v4
         with:
-          name: psp-library-v0.5
+          name: psp-library-v0.9
           if-no-files-found: error
           path: |
             build/EBOOT.PBP
+            build/pspltracker.prx
+            build/capture/EBOOT.PBP
             psp-library-ppsspp.zip
