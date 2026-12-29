@@ -131,9 +131,9 @@ static int changed(rom_marker *m, int baseline)
 {
     SceIoStat st;
     if (sceIoGetstat(m->path, &st) < 0 || st.st_size <= 0) return 0;
-    if (m->size == st.st_size && !memcmp(&m->time, &st.st_mtime, sizeof(m->time))) return 0;
+    if (m->size == st.st_size && !memcmp(&m->time, &st.sce_st_mtime, sizeof(m->time))) return 0;
     m->size = st.st_size;
-    m->time = st.st_mtime;
+    m->time = st.sce_st_mtime;
     return !baseline;
 }
 

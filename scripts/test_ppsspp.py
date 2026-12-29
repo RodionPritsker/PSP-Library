@@ -68,7 +68,7 @@ def capture(hwnd):
 
 
 @contextmanager
-def launch(root, output, label, title="PSP Library"):
+def launch(root, output, label, title="PSP Library", app="GAME/PSPLIBRARY/EBOOT.PBP"):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -92,7 +92,7 @@ Enable = False
 """)
     process = subprocess.Popen([root / "PPSSPPWindows64.exe", "--windowed",
                                 "--log=" + str(output / f"{label}.log"),
-                                stick / "GAME/PSPLIBRARY/EBOOT.PBP"], cwd=root)
+                                stick / app], cwd=root)
     ws = None
     try:
         for _ in range(80):
