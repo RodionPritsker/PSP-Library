@@ -1,8 +1,8 @@
-# PSP Library v0.3.2
+# PSP Library v0.5
 
 PSP Library is an offline game-activity diary for PSP and PPSSPP. It stores game metadata and sessions locally; it does not launch games, hook a system PRX, download covers, or provide online features.
 
-The v0.3.2 UI is designed for the 480x272 PSP screen and uses the PSP GU for rendering. It adds readable Latin/Cyrillic typography, 14 user-selectable Dark/Light themes, a compact 3x2 grid, a title-prioritized list mode, graphical game details, local PNG covers, a bounded image cache, and the existing PSPLIB 2 database/core APIs.
+The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. v0.5 adds a Statistics screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
 ## Project structure
 
@@ -30,7 +30,7 @@ assets/fonts/        Generated Noto Sans SDF/T8 atlas and license notices
 covers/              Original test covers used by the demo fixtures
 tools/               Build-time atlas generator
 tests/               Host-side core/storage/tracker tests
-scripts/             PPSSPP ZIP packaging helper
+scripts/             PPSSPP ZIP packaging and Windows emulator checks
 ```
 
 ## Build
@@ -62,7 +62,7 @@ The GitHub Actions workflow runs host tests first, then builds the EBOOT in `psp
 
 ## Installation and data
 
-Copy the generated EBOOT to:
+For a full installation, merge the ZIP’s `PSP` directory into the memory stick root. Keep the existing SAVEDATA folder. The executable and its sibling `assets` and `covers` folders belong under PSPLIBRARY. The executable path is
 
 ```text
 ms0:/PSP/GAME/PSPLIBRARY/EBOOT.PBP
@@ -98,14 +98,17 @@ The packaged `PSP/SAVEDATA/PSPLIBRARY/test100.flag.example` can be renamed to `t
 
 - D-pad: move selection; holding a direction repeats movement
 - X: open the selected game
-- Circle: return from details
+- Circle: return from details or close a menu
+- Left/Right in details: page through the session history
 - SELECT: switch grid/list mode
 - START: cycle title, total-time, and recently-played sorting
 - L/R: switch platform filter
-- Square: create a short test session for the selected game
-- Triangle: open the main menu
+- Square: add 45 seconds in DEMO or TEST 100. Only the corresponding fixture database is written. Square has no effect in MY LIBRARY.
+- Triangle: open the main menu from the library or a game, or dismiss the active menu
 
-The main menu keeps the current library state visible and offers Settings and Exit PSP Library. Settings provides independent Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson choices, with color swatches and immediate preview. Apply writes `config.ini`; Cancel or Circle restores the previously active theme without changing the game selection, filter, sorting, page, or view mode.
+**Statistics** opens on the current platform. Use L/R to browse platforms without changing the library selection. The bars show each game's play time relative to the longest one on that platform. Totals use stored game counters. The history pages show available records, which can be fewer than the stored session count in imported data. Totals use hours and minutes, with seconds for sub-minute values. History durations include seconds.
+
+**Settings** previews Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson. Change a value with Left/Right, L/R or X. Apply saves `config.ini`. Cancel, Circle and Triangle discard changes. Choose **Exit PSP Library** from the main menu to quit.
 
 Selection is remembered independently for every platform filter, including when sorting, paging, or changing view modes.
 
@@ -113,19 +116,19 @@ Selection is remembered independently for every platform filter, including when 
 
 `pspl_game_t.cover_path` remains the source of truth and is stored in PSPLIB 2 without a format change. Relative paths are resolved below `ms0:/PSP/GAME/PSPLIBRARY/`; absolute `ms0:/` and `ef0:/` paths are also accepted.
 
-PNG files are decoded only when first needed. The decoder streams source rows and scales into a maximum 128x176 RGBA texture, so large source images do not require a full-size decoded bitmap. Decoding happens between synchronized GU frames, one uncached path per loop, so a large cover cannot block or corrupt a partially submitted frame during startup or navigation. Eight cache slots are used with oldest-unused replacement; entries referenced by the current GU frame are pinned until that frame has been synchronized. Missing, corrupt, unsupported, or absent files draw a platform-colored placeholder and never terminate the app. Covers are used in the grid, list, and detail screen and survive EBOOT/database updates because they are independent files.
+Use non-interlaced PNG files up to 2048×2048. The decoder reads one row at a time and scales the image to fit 128×176. It loads at most one new path after each synchronized frame. Eight cache slots hold textures or failed lookups. Missing, invalid and unsupported files use a placeholder. Restart the application to retry a replaced file.
 
 The included `covers/` files are original project test artwork, pre-scaled to fit the runtime's 128x176 decode limit. This keeps the first demo page fast on PSP; user-supplied larger PNGs are still streamed and reduced safely at runtime. No network downloading is performed.
 
 ## Rendering and memory
 
-The UI no longer uses `pspDebugScreenPrintf`. It uses a compact PSP GU layer with two 512x272 RGBA framebuffers, VBlank synchronization, a depth-buffer reservation, alpha blending, textured sprites, geometric panels, and a generated SDF/T8 font. The framebuffer pair uses about 1.1 MiB of VRAM; the depth buffer reserves about 0.28 MiB. Cover textures are kept in regular RAM, with eight scaled textures requiring at most roughly 720 KiB plus decoder working memory for one PNG row. GU command lists are 1 MiB each, vertices are allocated from the active list, and texture buffers are 16-byte aligned before cache writeback. The new font package is 262,144 bytes of T8 pixels plus 137,212 bytes of metrics/lookup data before allocator overhead; these are resource sizes, not PSP heap measurements. The implementation keeps the existing framebuffer/command-list lifetimes and avoids transitions and full-library cover preloading.
+The two 512×272 RGBA framebuffers use 1,114,112 bytes of VRAM. A 16-bit depth buffer reserves 278,528 bytes. All three use separate byte ranges. The two GU command lists use 1 MiB each in RAM. The eight cover textures can use up to 1 MiB combined with power-of-two padding. The packaged T8 atlas is 262,144 bytes and its metadata is 138,780 bytes on disk. These figures describe resource sizes. Actual peak RAM usage on hardware has yet to be measured.
 
-Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. v0.3.2 applies the active palette live to GRID, LIST, GAME DETAILS, menus, settings, controls, and placeholders without reloading the font atlas or cover textures. LIST uses a compact geometric missing-cover icon so platform names are not clipped inside 23x23 thumbnails; GRID and GAME DETAILS retain their larger platform-labelled placeholders.
+Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. v0.5 applies the active palette live to GRID, LIST, GAME DETAILS, menus, settings, controls, and placeholders without reloading the font atlas or cover textures. LIST uses a compact geometric missing-cover icon so platform names are not clipped inside 23x23 thumbnails; GRID and GAME DETAILS retain their larger platform-labelled placeholders.
 
 ## Compatibility
 
-The v0.3.2 changes preserve:
+The v0.5 changes preserve the following features.
 
 - PSPLIB 2 and migration from legacy databases
 - dynamic game/session storage, CRC validation, and `.bak` recovery
@@ -148,4 +151,13 @@ make run
 
 The test suite covers deterministic IDs, navigation memory, event/session accounting, PSPLIB 2 round trips, escaping, corrupted/incomplete files, backup recovery, missing-file persistence, tracker identity, and scaling to 1000 games/10000 sessions. The CI workflow additionally checks the PSPDEV build and verifies that `EBOOT.PBP` is produced.
 
-This workspace does not contain a PSPDEV compiler, PPSSPP runtime, or physical PSP, so those runtime checks must be completed from the GitHub Actions artifacts. In particular, verify PNG rendering, VRAM behavior, input feel, and the exact package layout in PPSSPP or on a PSP Street E1000 before treating the release as hardware-validated.
+### PPSSPP smoke test on Windows
+
+Run with a trusted package, a desktop session and PPSSPP for Windows (tested with 1.20.4). Give each run a new output directory. The script copies the executable and assets to a temporary directory, creates an isolated memory stick, and uses the emulator's debugger for controller input. It saves 480×272 window captures and logs in the output directory. Keep the emulator window unminimized and leave its controls idle.
+
+```powershell
+python -m pip install websocket-client Pillow
+python scripts/test_ppsspp.py D:/PPSSPP release/v0.5/psp-library-ppsspp.zip build/ppsspp-check
+```
+
+The checks cover the demo, filters, sorting, session history, statistics, theme previews and restart, failed saves, TEST 100, a synthetic user database, backup recovery, broken covers and cache eviction. Review captures for legibility and clipping. Validate VRAM behavior, input response and memory stick timing separately on a physical PSP before describing a build as hardware-validated.

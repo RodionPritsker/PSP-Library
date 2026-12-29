@@ -71,6 +71,8 @@ static void format_playtime(uint64_t seconds, char output[24])
 {
     if (seconds && seconds < 60)
         snprintf(output, 24, "%u SEC", (unsigned)seconds);
+    else if (seconds <= UINT32_MAX)
+        pspl_format_duration((uint32_t)seconds, output, 24);
     else
         snprintf(output, 24, "%02llu:%02u", (unsigned long long)(seconds / 3600),
                  (unsigned)(seconds / 60 % 60));
@@ -230,14 +232,17 @@ static void draw_settings(const ui_state_t *state)
     pspl_gfx_rect(20.0f, 44.0f, 440.0f, 193.0f, COLOR_BORDER, 1.0f);
 
     draw_settings_row(55.0f, 34.0f, state->settings_selected == 0U);
-    pspl_text_draw(left + 10.0f, 64.0f, "THEME MODE", 1, COLOR_MUTED);
+    pspl_text_draw(left + 10.0f, 64.0f, "THEME MODE", 1,
+                   state->settings_selected == 0 ? COLOR_TEXT : COLOR_MUTED);
     pspl_text_draw(value_x, 64.0f,
                    state->preview_theme.mode == PSPL_THEME_LIGHT ? "LIGHT" : "DARK",
                    1, COLOR_TEXT);
-    pspl_text_draw(349.0f, 64.0f, "LEFT/RIGHT", 1, COLOR_ACCENT);
+    pspl_text_draw(349.0f, 64.0f, "LEFT/RIGHT", 1,
+                   state->settings_selected == 0 ? COLOR_TEXT : COLOR_ACCENT);
 
     draw_settings_row(96.0f, 53.0f, state->settings_selected == 1U);
-    pspl_text_draw(left + 10.0f, 105.0f, "ACCENT COLOR", 1, COLOR_MUTED);
+    pspl_text_draw(left + 10.0f, 105.0f, "ACCENT COLOR", 1,
+                   state->settings_selected == 1 ? COLOR_TEXT : COLOR_MUTED);
     pspl_text_draw(value_x, 105.0f,
                    pspl_theme_accent_name(state->preview_theme.accent), 1, COLOR_TEXT);
     for (i = 0; i < PSPL_THEME_ACCENT_COUNT; ++i) {
@@ -249,7 +254,8 @@ static void draw_settings(const ui_state_t *state)
                       i == (size_t)state->preview_theme.accent ? COLOR_TEXT : COLOR_BORDER,
                       i == (size_t)state->preview_theme.accent ? 2.0f : 1.0f);
     }
-    pspl_text_draw(349.0f, 105.0f, "LEFT/RIGHT", 1, COLOR_ACCENT);
+    pspl_text_draw(349.0f, 105.0f, "LEFT/RIGHT", 1,
+                   state->settings_selected == 1 ? COLOR_TEXT : COLOR_ACCENT);
 
     if (state->settings_error)
         pspl_text_draw_centered(36.0f, 154.0f, 408.0f, "SAVE FAILED - TRY AGAIN", 1, COLOR_ACCENT);
@@ -274,7 +280,7 @@ static void draw_grid(const pspl_library_t *library, const ui_state_t *state,
     size_t page_start = count == 0 ? 0 : (state->navigation.selected / visible) * visible;
     size_t page_end = page_start + visible;
     size_t i;
-    char duration[16];
+    char duration[24];
     if (page_end > count) page_end = count;
     for (i = page_start; i < page_end; ++i) {
         const pspl_game_t *game = &library->games[indices[i]];
@@ -290,9 +296,8 @@ static void draw_grid(const pspl_library_t *library, const ui_state_t *state,
         pspl_image_draw(images, game, x + 6.0f, y + 7.0f, 58.0f, 84.0f);
         pspl_text_draw_wrapped(x + 69.0f, y + 7.0f, 74.0f, game->title, 1, 3, COLOR_TEXT);
         pspl_text_draw_clipped(x + 69.0f, y + 56.0f, 74.0f, game->platform, 1, selected ? COLOR_TEXT : COLOR_ACCENT);
-        pspl_text_draw(x + 69.0f, y + 73.0f,
-                       pspl_format_duration(game->total_seconds, duration, sizeof(duration)),
-                       1, COLOR_TEXT);
+        format_playtime(game->total_seconds, duration);
+        pspl_text_draw_clipped(x + 69.0f, y + 73.0f, 76.0f, duration, 1, COLOR_TEXT);
     }
     if (count == 0) {
         pspl_gfx_fill_rect(30.0f, 78.0f, 420.0f, 106.0f, COLOR_PANEL);
@@ -308,7 +313,7 @@ static void draw_list(const pspl_library_t *library, const ui_state_t *state,
     size_t page_start = count == 0 ? 0 : (state->navigation.selected / visible) * visible;
     size_t page_end = page_start + visible;
     size_t i;
-    char duration[16];
+    char duration[24];
     const float platform_column_width = list_platform_column_width();
     const float duration_column_width = list_duration_column_width();
     const float column_gap = 10.0f;
@@ -326,7 +331,7 @@ static void draw_list(const pspl_library_t *library, const ui_state_t *state,
         pspl_gfx_fill_rect(8.0f, y, 464.0f, 29.0f, selected ? COLOR_SELECTED : COLOR_PANEL);
         pspl_gfx_rect(8.0f, y, 464.0f, 29.0f, selected ? COLOR_SELECTED_BORDER : COLOR_BORDER, 1.0f);
         pspl_image_draw_compact(images, game, 14.0f, y + 3.0f, 23.0f, 23.0f);
-        pspl_format_duration(game->total_seconds, duration, sizeof(duration));
+        format_playtime(game->total_seconds, duration);
         duration_width = ui_text_width(duration, 1);
         duration_x = 464.0f - duration_width;
         platform_width = ui_text_width(game->platform, 1);
@@ -584,7 +589,10 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                 preload_next_cover(library, &state, indices, (size_t)count, &images))
                 dirty = 1;
         }
-        sceCtrlReadBufferPositive(&pad, 1);
+        if (sceCtrlReadBufferPositive(&pad, 1) <= 0) {
+            sceKernelDelayThread(16000);
+            continue;
+        }
         pressed = pad.Buttons & ~previous_buttons;
         previous_buttons = pad.Buttons;
         direction = pspl_navigation_repeat(&repeat, navigation_direction(pad.Buttons), input_time_us());

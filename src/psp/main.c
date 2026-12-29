@@ -38,13 +38,16 @@ static int callback_setup(void)
 
 static pspl_library_t g_library;
 
+#define DATA_DIR "ms0:/PSP/SAVEDATA/PSPLIBRARY/"
+
+static int load_library(const char *path, const char *backup)
+{
+    return pspl_storage_load(path, &g_library) == 0 || pspl_storage_load(backup, &g_library) == 0;
+}
+
 int main(void)
 {
-    const char *user_path = "ms0:/PSP/SAVEDATA/PSPLIBRARY/library.db";
-    const char *user_backup_path = "ms0:/PSP/SAVEDATA/PSPLIBRARY/library.db.bak";
-    const char *demo_path = "ms0:/PSP/SAVEDATA/PSPLIBRARY/demo.db";
-    const char *test100_path = "ms0:/PSP/SAVEDATA/PSPLIBRARY/test100.db";
-    const char *test100_flag = "ms0:/PSP/SAVEDATA/PSPLIBRARY/test100.flag";
+    const char *path = DATA_DIR "library.db";
     int demo_mode = 0;
 
     callback_setup();
@@ -54,28 +57,23 @@ int main(void)
     sceIoMkdir("ms0:/PSP/SAVEDATA/PSPLIBRARY", 0777);
 
     pspl_library_init(&g_library);
-    if (pspl_storage_exists(test100_flag)) {
-        if (pspl_storage_exists(test100_path) && pspl_storage_load(test100_path, &g_library) == 0) {
-            demo_mode = 2;
-        } else {
+    if (pspl_storage_exists(DATA_DIR "test100.flag")) {
+        path = DATA_DIR "test100.db";
+        demo_mode = 2;
+        if (!load_library(path, DATA_DIR "test100.db.bak")) {
             pspl_demo_populate_large(&g_library, pspl_library_now());
-            pspl_storage_save(test100_path, &g_library);
-            demo_mode = 2;
+            pspl_storage_save(path, &g_library);
         }
-    } else if (pspl_storage_exists(user_path) && pspl_storage_load(user_path, &g_library) == 0) {
-        demo_mode = 0;
-    } else if (pspl_storage_exists(user_backup_path) && pspl_storage_load(user_backup_path, &g_library) == 0) {
-        demo_mode = 0;
-    } else if (pspl_storage_exists(demo_path) && pspl_storage_load(demo_path, &g_library) == 0) {
+    } else if (!load_library(path, DATA_DIR "library.db.bak")) {
+        path = DATA_DIR "demo.db";
         demo_mode = 1;
-    } else {
-        pspl_demo_populate(&g_library, pspl_library_now());
-        pspl_storage_save(demo_path, &g_library);
-        demo_mode = 1;
+        if (!load_library(path, DATA_DIR "demo.db.bak")) {
+            pspl_demo_populate(&g_library, pspl_library_now());
+            pspl_storage_save(path, &g_library);
+        }
     }
 
-    pspl_ui_run(&g_library, demo_mode == 2 ? test100_path : demo_mode ? demo_path : user_path,
-                demo_mode);
+    pspl_ui_run(&g_library, path, demo_mode);
     pspl_library_free(&g_library);
     sceKernelExitGame();
     return 0;

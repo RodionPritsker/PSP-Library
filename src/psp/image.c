@@ -2,6 +2,7 @@
 
 #include <png.h>
 #include <malloc.h>
+#include <pspkernel.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -164,6 +165,8 @@ static int load_png(const char *path, pspl_image_entry_t *entry)
     fclose(file);
     png_destroy_read_struct(&png, &info, NULL);
     free(row);
+    /* Publish the decoded texture before the next GU_DIRECT list can use it. */
+    sceKernelDcacheWritebackRange(pixels, (unsigned)texture_width * texture_height * 4U);
     entry->pixels = pixels;
     entry->texture_width = texture_width;
     entry->texture_height = texture_height;

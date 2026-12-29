@@ -213,6 +213,7 @@ static void build_clut(void)
         }
         g_clut[i] = ((uint32_t)alpha << 24) | 0x00FFFFFFU;
     }
+    sceKernelDcacheWritebackRange(g_clut, sizeof(g_clut));
     g_clut_ready = 1;
 }
 

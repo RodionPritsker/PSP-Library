@@ -495,6 +495,16 @@ static void test_storage(void)
     assert(pspl_storage_load(path, &recovered) == 0);
     assert(recovered.game_count == 1 && recovered.session_count == 2);
     assert(strcmp(recovered.games[0].version, "1.01") == 0);
+    /* A field of delimiters needs three bytes per character on disk. */
+    memset(loaded.games[0].title, '|', PSPL_TITLE_LEN - 1);
+    loaded.games[0].title[PSPL_TITLE_LEN - 1] = 0;
+    assert(pspl_storage_save(path, &loaded) == 0);
+    assert(pspl_storage_load(path, &recovered) == 0);
+    assert(strcmp(recovered.games[0].title, loaded.games[0].title) == 0);
+    /* If only the backup survived, the next save must keep it available. */
+    assert(remove(path) == 0);
+    assert(pspl_storage_save(path, &loaded) == 0);
+    assert(pspl_storage_load("test_storage.db.bak", &recovered) == 0);
     remove(path);
     remove("test_storage.db.bak");
     remove(partial_path);
@@ -771,6 +781,8 @@ static void test_visual_polish_helpers(void)
             assert(theme->accent != theme->border);
             assert(pspl_theme_contrast_ok(theme->background, theme->primary_text));
             assert(pspl_theme_contrast_ok(theme->background, theme->secondary_text));
+            assert(pspl_theme_contrast_ok(theme->surface, theme->accent));
+            assert(pspl_theme_contrast_ok(theme->selected_background, theme->primary_text));
         }
     }
     pspl_theme_set(PSPL_THEME_DARK, PSPL_THEME_AMBER);
