@@ -16,6 +16,7 @@ static int game_route(u32 native, u32 target, u32 handler)
         target != handler && (target > handler ? target - handler : handler - target) < 65536;
 }
 
+#define FOLDER_FLAG "ms0:/seplugins/psplxmb-folder.flag"
 static MenuItem entry;
 static int ms_id, added;
 static void *last_context;
@@ -38,6 +39,17 @@ static int add_library(void *ctx, int column, MenuItem *item)
        installed by XMBIH for BOTH rows and return the real storage row. */
     if (lookup && (!added || last_context != ctx) &&
         make_item(column, item, &entry) && installed()) {
+        SceIoStat st;
+        /* Some themes omit network icons. The optional folder uses
+           the three standard Game keys and requires no theme edits. */
+        if (sceIoGetstat(FOLDER_FLAG, &st) == 0) {
+            static const char keys[3][4] = { "EK", "EO", "ES" };
+            for (unsigned i = 0; i < 4; ++i) {
+                entry.image[i] = keys[0][i];
+                entry.shadow[i] = keys[1][i];
+                entry.glow[i] = keys[2][i];
+            }
+        }
         ms_id = item->id;
         last_context = ctx;
         added = 1;

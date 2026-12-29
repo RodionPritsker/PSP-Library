@@ -38,4 +38,26 @@ if ([IO.File]::ReadAllText($game) -notmatch 'SAMPLE.prx 1' -or
 if ((Test-Path -LiteralPath $new) -or (Get-FileHash -LiteralPath $old).Hash -ne $hash -or
     [IO.File]::ReadAllText($vsh) -notmatch 'psplxmb\.prx 0' -or
     [IO.File]::ReadAllText($save) -cne 'preserve') { throw 'Restore failed' }
+# Synthetic CTF directory. No personal themes or vendor assets in the test.
+$themeDir = Join-Path $root 'PSP\THEME'
+$cxmbDir = Join-Path $root 'seplugins\cxmb'
+[IO.Directory]::CreateDirectory($themeDir) | Out-Null
+[IO.Directory]::CreateDirectory($cxmbDir) | Out-Null
+$theme = Join-Path $themeDir 'Different Theme.ctf'
+[IO.File]::WriteAllText((Join-Path $cxmbDir 'conf.txt'), "/PSP/THEME/Different Theme.ctf`nms0")
+[IO.File]::WriteAllText($vsh, 'ms0:/seplugins/cxmb/cxmb.prx 1')
+foreach ($asset in @('sysconf_plugin.rco','01-12.bmp','vshmain.prx','../bad.rco')) {
+    $data = New-Object byte[] 104
+    [BitConverter]::GetBytes(0x46545000).CopyTo($data,0)
+    $data[24] = 1
+    [Text.Encoding]::ASCII.GetBytes("/vsh/resource/$asset").CopyTo($data,32)
+    $data[96] = 28
+    $data[100] = 4
+    [IO.File]::WriteAllBytes($theme,$data)
+    & $setup -Mode Enable
+    $expect = $asset -in @('sysconf_plugin.rco','01-12.bmp')
+    $enabled = [IO.File]::ReadAllText($vsh) -match 'psplxmb\.prx 1'
+    if ($expect -ne $enabled -or [IO.File]::ReadAllText($vsh) -notmatch 'cxmb\.prx 1') { throw "Theme gate failed for $asset" }
+    if ([Convert]::ToBase64String($data) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($theme))) { throw 'Theme modified' }
+}
 Write-Host 'Installer checks passed'

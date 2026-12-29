@@ -23,11 +23,13 @@ function Assert-LibraryFolder([string]$Folder) {
 }
 
 # CXMB stores a trailing directory of 64-byte paths followed by offset and size.
-# Read only that table. Themes replacing code or XMB text are outside this profile.
+# Read only that table. Accept visual resources without relying on a particular theme name.
 function Test-LibraryTheme {
     $conf = Join-Path $plugins 'cxmb\conf.txt'
     if (!(Test-Path -LiteralPath $conf -PathType Leaf)) { return $false }
-    $path = [IO.File]::ReadAllLines($conf)[0]
+    $lines = [IO.File]::ReadAllLines($conf)
+    if (!$lines.Length) { return $false }
+    $path = $lines[0].TrimEnd([char]0)
     if ($path -notmatch '^/PSP/THEME/([^/\\:]+\.ctf)$') { return $false }
     $theme = Join-Path $root ('PSP\THEME\' + $Matches[1])
     if (!(Test-Path -LiteralPath $theme -PathType Leaf)) { return $false }
@@ -45,7 +47,7 @@ function Test-LibraryTheme {
             $entry = $latin.GetString($reader.ReadBytes(64)).TrimEnd([char]0)
             $offset = $reader.ReadUInt32()
             $size = $reader.ReadUInt32()
-            if ($entry -notmatch '^/vsh/resource/((opening_plugin|system_plugin_bg|topmenu_icon)\.rco|gameboot\.pmf)$' -or
+            if ($entry -notmatch '^/vsh/resource/([a-z0-9_-]+\.rco|gameboot\.pmf|[0-9]{2}(-[0-9]{2})?\.bmp)$' -or
                 $offset -lt 28 -or !$size -or ([long]$offset + $size) -gt $table) { return $false }
         }
         return $true
@@ -110,7 +112,7 @@ function Set-LibraryEntry([string]$List, [string]$Name, [int]$Switch) {
 
 try {
     if ($interactive) {
-        Write-Host "PSP Library 1.2 / Street 6.60 PRO-C / $root"
+        Write-Host "PSP Library 1.2.1 / Street 6.60 PRO-C / $root"
         Write-Host '1 = enable XMB + tracker, keep the Memory Stick fallback (recommended)'
         Write-Host '2 = restore normal launcher only'
         Write-Host '3 = hide normal launcher ONLY after a successful XMB launch'

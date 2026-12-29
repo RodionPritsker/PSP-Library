@@ -6,10 +6,11 @@
 typedef uint32_t u32;
 typedef struct { int st_size; } SceIoStat;
 struct SceKernelLoadExecVSHParam { unsigned size, args; void *argp; char *key; };
-static int direct, normal, loads;
+static int direct, normal, loads, folder;
 static int sceIoGetstat(const char *p, SceIoStat *st)
 {
     st->st_size = 4096;
+    if (same(p, "ms0:/seplugins/psplxmb-folder.flag")) return folder ? 0 : -1;
     return ((same(p, LIBRARY_PATH) && direct) || (same(p, STANDARD_PATH) && normal)) ? 0 : -1;
 }
 static int sctrlKernelLoadExecVSHMs2(const char *file, struct SceKernelLoadExecVSHParam *p)
@@ -61,6 +62,10 @@ int main(void)
     assert(!game_route(0x08902648,0,0));
     ms.id = 10;
     ms.relocate = 7;
+    ms.context = 0x1234;
+    ms.subtitle = 0x4321;
+    ms.device = 0;
+    ms.memstick = 1;
     ms.action = 15;
     ms.arg = 2;
     strcpy(ms.text, "msgshare_ms");
@@ -74,11 +79,17 @@ int main(void)
     normal = 1;
     assert(add_library(context,4,&ms) == 2 && n == 3);
     for (hidden = 0; hidden <= 3; hidden++) {
+        folder = (hidden == 1);
         n = 0;
         assert(add_library(&context[hidden],5,&ms) == 1);
         assert(n == 2 && columns[0] == 5-hidden && columns[1] == columns[0]);
-        assert(items[0].id == LIBRARY_ID && !items[0].relocate);
-        assert(!memcmp(items[0].image,ms.image,4) && !memcmp(&items[1],&ms,sizeof(ms)));
+        assert(items[0].id == LIBRARY_ID && items[0].relocate == 6);
+        assert(!items[0].context && !items[0].subtitle && items[0].device == UINT32_MAX);
+        assert(items[0].sound && !items[0].memstick && !items[0].umd);
+        assert(same(items[0].image, folder ? "EK" : "ET"));
+        assert(same(items[0].shadow, folder ? "EO" : "FC"));
+        assert(same(items[0].glow, folder ? "ES" : "FL"));
+        assert(!memcmp(&items[1],&ms,sizeof(ms)));
         assert(add_library(&context[hidden],5,&ms) == 2 && n == 3 && items[2].id == 10);
     }
     const unsigned short *label = title(NULL,items[0].text);
@@ -92,6 +103,6 @@ int main(void)
     assert(restore(0,5,&items[0])->id == ms.id && restore(0,5,&ms) == &ms);
     direct = 0;
     assert(!open_library(15,LIBRARY_ACTION) && loads == 2);
-    puts("XMB simulated rows 5/4/3/2, focus, re-add, launch, fallback and native action OK");
+    puts("XMB grid/folder, device sentinel, columns 5/4/3/2, focus, re-add, launch, fallback and native action OK");
     return 0;
 }
