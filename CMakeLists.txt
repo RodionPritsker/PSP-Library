@@ -26,6 +26,7 @@ add_executable(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME} PRIVATE include)
 target_compile_options(${PROJECT_NAME} PRIVATE -O2 -G0 -Wall -Wextra -std=c99)
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    psputility
     pspdebug
     pspctrl
     pspdisplay
@@ -41,5 +42,5 @@ create_pbp_file(
     BACKGROUND_PATH NULL
     PREVIEW_PATH NULL
     TITLE "PSP Library"
-    VERSION 01.00
+    VERSION 01.10
 )

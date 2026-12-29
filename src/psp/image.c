@@ -10,7 +10,7 @@
 #include "psplibrary/gfx.h"
 #include "psplibrary/text.h"
 #include "psplibrary/theme.h"
-#include "../tracker/record.h"
+#include "artwork.h"
 
 #define PSPL_IMAGE_MAX_WIDTH 128
 #define PSPL_IMAGE_MAX_HEIGHT 176
@@ -63,13 +63,23 @@ static void placeholder(const char *label, float x, float y, float width, float 
         draw_compact_placeholder_icon(x, y, width, height);
         return;
     }
-    pspl_gfx_fill_rect(x, y, width, height, theme->surface_secondary);
-    pspl_gfx_rect(x, y, width, height, theme->border, 1.0f);
-    pspl_gfx_fill_rect(x + 1, y + 1, width - 2, 3, theme->accent);
-    if (label != NULL) {
-        int scale = pspl_text_width(label, 2) + 6U > width ? 1 : 2;
-        pspl_text_draw_centered(x, y + (height - pspl_text_line_height(scale)) / 2,
-                                width, label, scale, theme->primary_text);
+    /* A small pixel-art cartridge remains readable when a ROM has no cover. */
+    {
+        float cx = x + (int)(width / 2), cy = y + (int)(height / 2);
+        int i;
+        pspl_gfx_fill_rect(x, y, width, height, theme->surface_secondary);
+        if (width < 44 || height < 58) return;
+        pspl_gfx_fill_rect(cx - 18, cy - 22, 32, 44, theme->secondary_text);
+        pspl_gfx_fill_rect(cx + 14, cy - 18, 4, 40, theme->secondary_text);
+        pspl_gfx_fill_rect(cx - 14, cy - 16, 28, 23, theme->surface);
+        pspl_gfx_fill_rect(cx - 14, cy - 16, 28, 3, theme->accent);
+        pspl_gfx_fill_rect(cx - 5, cy - 8, 10, 3, theme->accent);
+        pspl_gfx_fill_rect(cx - 2, cy - 11, 4, 9, theme->accent);
+        pspl_gfx_fill_rect(cx - 13, cy + 14, 26, 8, theme->surface);
+        for (i = 0; i < 6; ++i)
+            pspl_gfx_fill_rect(cx - 11 + i * 4, cy + 16, 2, 6, theme->accent);
+        if (label && strcmp(label, "OTHER") && height >= 82)
+            pspl_text_draw_centered(x, cy + 23, width, label, 1, theme->primary_text);
     }
 }
 
@@ -272,6 +282,12 @@ int pspl_image_cache_load_path(pspl_image_cache_t *cache, const char *path)
     return cache_entry(cache, path) != NULL ? 1 : 0;
 }
 
+int artwork_is_wide(pspl_image_cache_t *cache, const char *path)
+{
+    pspl_image_entry_t *entry = cache_find(cache, path);
+    return entry && entry->pixels && !entry->failed && entry->image_width > entry->image_height;
+}
+
 static void image_draw_path_mode(pspl_image_cache_t *cache, const char *path,
                                  float x, float y, float width, float height,
                                  const char *fallback_label, int compact)
@@ -287,7 +303,7 @@ static void image_draw_path_mode(pspl_image_cache_t *cache, const char *path,
         placeholder(fallback_label, x, y, width, height, compact);
         return;
     }
-    if (!strncmp(path, ICON_DIR "/", sizeof(ICON_DIR))) {
+    {
         float sx = width / entry->image_width;
         float sy = height / entry->image_height;
         float scale = sx < sy ? sx : sy;

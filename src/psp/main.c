@@ -8,7 +8,7 @@
 #include "psplibrary/ui.h"
 #include "../tracker/import.h"
 
-PSP_MODULE_INFO("PSP Library", 0, 1, 0);
+PSP_MODULE_INFO("PSP Library", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
 
 static int exit_callback(int arg1, int arg2, void *common)

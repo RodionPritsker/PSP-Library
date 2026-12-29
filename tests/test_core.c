@@ -5,6 +5,7 @@
 #include "psplibrary/demo.h"
 #include "psplibrary/theme.h"
 #include "psplibrary/theme_config.h"
+#include "../src/core/preferences.h"
 #include "psplibrary/text_layout.h"
 #include "../src/core/statistics.h"
 
@@ -794,6 +795,7 @@ static void test_theme_config(void)
 {
     const char *path = "test_theme_config.ini";
     pspl_theme_config_t config;
+    ui_language language;
     FILE *file;
 
     remove(path);
@@ -808,6 +810,20 @@ static void test_theme_config(void)
     pspl_theme_config_defaults(&config);
     assert(pspl_theme_config_load(path, &config) == 0);
     assert(config.mode == PSPL_THEME_LIGHT && config.accent == PSPL_THEME_VIOLET);
+    assert(preferences_load(path, &config, &language) == 0 && language == LANG_SYSTEM);
+    assert(preferences_save(path, &config, LANG_RU) == 0);
+    assert(preferences_load(path, &config, &language) == 0 && language == LANG_RU);
+    assert(pspl_theme_config_save(path, &config) == 0);
+    assert(preferences_load(path, &config, &language) == 0 && language == LANG_RU);
+    assert(config.mode == PSPL_THEME_LIGHT && config.accent == PSPL_THEME_VIOLET);
+    assert(preferences_save(path, &config, LANG_EN) == 0);
+    assert(preferences_save(path, &config, (ui_language)99) < 0);
+    assert(preferences_load(path, &config, &language) == 0 && language == LANG_EN);
+    file = fopen(path, "wb");
+    assert(file && fputs("version=1\ntheme=light\naccent=forest\nlanguage=bad\n", file) >= 0);
+    assert(fclose(file) == 0);
+    assert(preferences_load(path, &config, &language) < 0 && language == LANG_SYSTEM);
+    assert(config.mode == PSPL_THEME_DARK && config.accent == PSPL_THEME_AMBER);
 
     file = fopen(path, "wb");
     assert(file != NULL);

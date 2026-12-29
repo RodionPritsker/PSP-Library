@@ -10,7 +10,7 @@ CFLAGS = -O2 -G0 -Wall -Wextra -std=c99 -I$(INCDIR)
 CXXFLAGS = $(CFLAGS) -fno-exceptions -fno-rtti
 ASFLAGS = $(CFLAGS)
 
-LIBS = -lpspgu -lpng -lz
+LIBS = -lpsputility -lpspgu -lpng -lz
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = PSP Library

@@ -1,4 +1,4 @@
-#include "psplibrary/theme_config.h"
+#include "preferences.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -57,7 +57,7 @@ static int read_line(FILE *file, char line[PSPL_THEME_CONFIG_LINE_SIZE])
     return 1;
 }
 
-int pspl_theme_config_load(const char *path, pspl_theme_config_t *config)
+int preferences_load(const char *path, pspl_theme_config_t *config, ui_language *language)
 {
     FILE *file;
     char version[PSPL_THEME_CONFIG_LINE_SIZE];
@@ -65,6 +65,10 @@ int pspl_theme_config_load(const char *path, pspl_theme_config_t *config)
     char accent[PSPL_THEME_CONFIG_LINE_SIZE];
     char extra[PSPL_THEME_CONFIG_LINE_SIZE];
     pspl_theme_config_t parsed;
+    int result;
+    ui_language choice = LANG_SYSTEM;
+
+    if (language) *language = LANG_SYSTEM;
 
     if (config == NULL) return -1;
     pspl_theme_config_defaults(config);
@@ -76,14 +80,28 @@ int pspl_theme_config_load(const char *path, pspl_theme_config_t *config)
         read_line(file, theme) != 1 || strncmp(theme, "theme=", 6) != 0 ||
         parse_mode(theme + 6, &parsed.mode) != 0 ||
         read_line(file, accent) != 1 || strncmp(accent, "accent=", 7) != 0 ||
-        parse_accent(accent + 7, &parsed.accent) != 0 ||
-        read_line(file, extra) != 0) {
+        parse_accent(accent + 7, &parsed.accent) != 0) {
         fclose(file);
         return -2;
     }
+    result = read_line(file, extra);
+    if (result == 1) {
+        if (!strcmp(extra, "language=ru")) choice = LANG_RU;
+        else if (!strcmp(extra, "language=en")) choice = LANG_EN;
+        else result = -1;
+        if (result == 1) result = read_line(file, extra);
+    }
+    if (ferror(file)) result = -1;
     fclose(file);
+    if (result != 0) return -2;
     *config = parsed;
+    if (language) *language = choice;
     return 0;
+}
+
+int pspl_theme_config_load(const char *path, pspl_theme_config_t *config)
+{
+    return preferences_load(path, config, NULL);
 }
 
 static int path_pair(const char *path, char temporary[PSPL_THEME_CONFIG_PATH_SIZE],
@@ -108,7 +126,7 @@ static int file_exists(const char *path)
     return 1;
 }
 
-int pspl_theme_config_save(const char *path, const pspl_theme_config_t *config)
+int preferences_save(const char *path, const pspl_theme_config_t *config, ui_language language)
 {
     char temporary[PSPL_THEME_CONFIG_PATH_SIZE];
     char backup[PSPL_THEME_CONFIG_PATH_SIZE];
@@ -122,6 +140,7 @@ int pspl_theme_config_save(const char *path, const pspl_theme_config_t *config)
     if (config->mode != PSPL_THEME_DARK && config->mode != PSPL_THEME_LIGHT) return -2;
     if (config->accent < PSPL_THEME_AMBER || config->accent >= PSPL_THEME_ACCENT_COUNT)
         return -2;
+    if (language != LANG_SYSTEM && language != LANG_RU && language != LANG_EN) return -2;
     mode = config->mode == PSPL_THEME_LIGHT ? "light" : "dark";
     /* The config uses lowercase values even though display names are uppercase. */
     {
@@ -132,7 +151,9 @@ int pspl_theme_config_save(const char *path, const pspl_theme_config_t *config)
     }
     file = fopen(temporary, "wb");
     if (file == NULL) return -3;
-    length = fprintf(file, "version=1\ntheme=%s\naccent=%s\n", mode, accent);
+    length = fprintf(file, "version=1\ntheme=%s\naccent=%s\n%s", mode, accent,
+                     language == LANG_RU ? "language=ru\n" :
+                     language == LANG_EN ? "language=en\n" : "");
     {
         int flush_result = fflush(file);
         int close_result = fclose(file);
@@ -159,4 +180,12 @@ int pspl_theme_config_save(const char *path, const pspl_theme_config_t *config)
     }
     if (had_existing) remove(backup);
     return 0;
+}
+
+int pspl_theme_config_save(const char *path, const pspl_theme_config_t *config)
+{
+    pspl_theme_config_t prior;
+    ui_language language;
+    (void)preferences_load(path, &prior, &language);
+    return preferences_save(path, config, language);
 }
