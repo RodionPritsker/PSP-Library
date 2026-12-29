@@ -1,0 +1,97 @@
+/* GPL-3.0-or-later. Run the actual PSP Library VSH callbacks with mock I/O. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "../xmb/menu.h"
+typedef uint32_t u32;
+typedef struct { int st_size; } SceIoStat;
+struct SceKernelLoadExecVSHParam { unsigned size, args; void *argp; char *key; };
+static int direct, normal, loads;
+static int sceIoGetstat(const char *p, SceIoStat *st)
+{
+    st->st_size = 4096;
+    return ((same(p, LIBRARY_PATH) && direct) || (same(p, STANDARD_PATH) && normal)) ? 0 : -1;
+}
+static int sctrlKernelLoadExecVSHMs2(const char *file, struct SceKernelLoadExecVSHParam *p)
+{
+    assert(p->size == sizeof(*p) && p->args == strlen(file) + 1);
+    assert(same(p->key, "game") && p->argp == file);
+    assert(same(file, direct ? LIBRARY_PATH : STANDARD_PATH));
+    loads++;
+    return 0;
+}
+#include "../xmb/launcher.h"
+
+static MenuItem items[4];
+static int n, hidden, columns[4];
+static int forward(void *ctx, int column, MenuItem *m)
+{
+    assert(ctx && n < 4);
+    columns[n] = column - hidden;
+    items[n] = *m;
+    return n++;
+}
+static const unsigned short *native_text(void *ctx, const char *name)
+{
+    assert(!ctx && same(name,"msgshare_ms"));
+    return NULL;
+}
+static int native(int act, int arg)
+{
+    assert(act == 15 && arg == 2);
+    return 123;
+}
+static MenuItem *old_backup(u32 x, int col, MenuItem *m)
+{
+    assert(!x && col == 5 && m->id == 10);
+    return m;
+}
+
+int main(void)
+{
+    MenuItem ms = {0};
+    int context[4];
+    const char *want = "PSP Library";
+    assert(supported(0x06060010,10) && !supported(0x06060110,10));
+    assert(call_target(0x08903ce8, 0x0c000000 | (0x08902648 >> 2)) == 0x08902648);
+    assert(!call_target(0x08903ce8, 0x08000000));
+    assert(game_route(0x08902648,0x08902648,0));
+    assert(game_route(0x08902648,0x08b03100,0x88b08640));
+    assert(!game_route(0x08902648,0x08b03100,0x88c08640));
+    assert(!game_route(0x08902648,0,0));
+    ms.id = 10;
+    ms.relocate = 7;
+    ms.action = 15;
+    ms.arg = 2;
+    strcpy(ms.text, "msgshare_ms");
+    memcpy(ms.image, "ICON", 4);
+    add = forward;
+    execute = native;
+    backup = old_backup;
+    assert(add_library(context,5,&ms) == 0 && n == 1);
+    lookup = native_text;
+    assert(add_library(context,5,&ms) == 1 && n == 2);
+    normal = 1;
+    assert(add_library(context,4,&ms) == 2 && n == 3);
+    for (hidden = 0; hidden <= 3; hidden++) {
+        n = 0;
+        assert(add_library(&context[hidden],5,&ms) == 1);
+        assert(n == 2 && columns[0] == 5-hidden && columns[1] == columns[0]);
+        assert(items[0].id == LIBRARY_ID && !items[0].relocate);
+        assert(!memcmp(items[0].image,ms.image,4) && !memcmp(&items[1],&ms,sizeof(ms)));
+        assert(add_library(&context[hidden],5,&ms) == 2 && n == 3 && items[2].id == 10);
+    }
+    const unsigned short *label = title(NULL,items[0].text);
+    for (unsigned i=0; i<=strlen(want); i++) assert(label[i] == (unsigned short)want[i]);
+    assert(!title(NULL,ms.text));
+    assert(!open_library(items[0].action,items[0].arg) && loads == 1);
+    direct = 1;
+    normal = 0;
+    assert(!open_library(items[0].action,items[0].arg) && loads == 2);
+    assert(open_library(ms.action,ms.arg) == 123);
+    assert(restore(0,5,&items[0])->id == ms.id && restore(0,5,&ms) == &ms);
+    direct = 0;
+    assert(!open_library(15,LIBRARY_ACTION) && loads == 2);
+    puts("XMB simulated rows 5/4/3/2, focus, re-add, launch, fallback and native action OK");
+    return 0;
+}

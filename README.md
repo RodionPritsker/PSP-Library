@@ -1,6 +1,6 @@
-# PSP Library v1.1
+# PSP Library v1.2
 
-An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. v1.1 adds Russian and English menus, adaptive layouts for PSP icons and portrait covers, redesigned game details, button symbols and an updated Amber palette. The optional XMB shortcut and ROM recorder remain compatible with v1.0. The owner confirmed PSP recording on v0.9. The new build, including the XMB integration, still needs hardware validation.
+An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. v1.2 adds an experimental Game shortcut for the CXMB PS5 resource theme and XMB Item Hider 1.8, preserving the original category layout and recorder. The owner confirmed PSP recording on v0.9. The new build, including the XMB integration, still needs hardware validation.
 
 The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
@@ -77,10 +77,9 @@ GitHub Actions runs the host tests, builds all four binaries in `pspdev/pspdev:l
 
 Use **psp-library-street-6.60.zip**. Read the [Russian installation and rollback guide](plugin/INSTALL-RU.txt). Back up `seplugins`, `PSP/GAME/PSPLIBRARY` and `PSP/SAVEDATA/PSPLIBRARY` first. Merge the ZIP with the card root. No active plugin lists or databases are included.
 
-- On Windows, run `Setup-PSPLibrary.ps1` from the card root and choose 1 to back up the lists, enable the tracker and XMB modules and move the application outside the regular games listing. Choose 2 to restore the normal launcher and leave tracking enabled. Restore before extracting another upgrade.
-- Manually add `ms0:/seplugins/pspltracker.prx 1` once in GAME.TXT and POPS.TXT in seplugins. The regular EBOOT works independently.
-- For direct launch, add `ms0:/seplugins/psplxmb.prx 1` once in VSH.TXT. It registers PSP Library above Memory Stick using the stock item artwork. The custom books icon belongs to the EBOOT. To remove the duplicate in the regular game list, move the entire app folder to `ms0:/PSP/PSPLIBRARY`. The shortcut accepts both paths. Leave SAVEDATA untouched.
-- Fully restart after changes. To roll back, change the last 1 on the launcher line to 0 and move the app back under GAME. In case of boot trouble, power off and use a card reader. Avoid running other XMB menu modifiers concurrently. The optional module is restricted to Street model 10 and firmware 6.60. It adapts [Game Categories Lite](https://github.com/codestation/gclite) for one shortcut. The ZIP includes corresponding source and license in XMB-source. It makes no writes to flash.
+- On Windows, run `Setup-PSPLibrary.ps1` from the extracted card root. Option 1 backs up plugin lists, enables recording and requests a shortcut immediately before Memory Stick. It keeps the standard launcher as a fallback. Check for the shortcut after a full restart. Only after a successful launch, option 3 moves the app outside the games list. Option 2 restores the regular launcher and disables the shortcut. Use 2 before upgrading a moved installation or changing themes or plugins.
+- The installer accepts CXMB's PS5.CTF resource layout and the [XMB Item Hider 1.8 release](https://github.com/wad11656/XMB-Item-Hider-PSP/tree/v1.8) last before PSP Library. It checks the theme directory and plugin version, leaves third-party configuration untouched and falls back to Memory Stick on unsupported combinations. The 6.60 launcher wraps the Game storage call after the existing handlers, so both items are remapped by the same handler. Other categories are left alone. No flash writes. This is a hardware test build.
+- For manual tracking alone add `ms0:/seplugins/pspltracker.prx 1` in GAME.TXT and POPS.TXT. To recover if XMB cannot boot, power off and use a card reader to select option 2. The ZIP includes the GPL source and notices for the launcher derived from [Game Categories Lite](https://github.com/codestation/gclite).
 
 Play a supported game for a minute, return to XMB and open PSP Library. **Triangle → TRACKER** shows the import result. FOUND checks only the file on the card. Confirm a new real session in the library. Remove `test100.flag` before this check.
 
@@ -164,7 +163,7 @@ Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic
 
 ## Compatibility
 
-v1.1 preserves the following features.
+v1.2 preserves the following features.
 
 - PSPLIB 2 and migration from legacy databases
 - dynamic game/session storage, CRC validation, and `.bak` recovery
@@ -193,11 +192,11 @@ Run with a trusted package, a desktop session and PPSSPP for Windows (tested wit
 
 ```powershell
 python -m pip install websocket-client Pillow
-python scripts/test_language.py D:/PPSSPP release/v1.1/psp-library-street-6.60.zip build/language-check
-python scripts/test_ppsspp.py D:/PPSSPP release/v1.1/psp-library-ppsspp.zip build/ppsspp-check
-python scripts/test_tracker.py D:/PPSSPP release/v1.1/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
-python scripts/test_rom.py D:/PPSSPP release/v1.1/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
-./scripts/test_setup.ps1 -Zip release/v1.1/psp-library-street-6.60.zip
+python scripts/test_language.py D:/PPSSPP release/v1.2/psp-library-street-6.60.zip build/language-check
+python scripts/test_ppsspp.py D:/PPSSPP release/v1.2/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_tracker.py D:/PPSSPP release/v1.2/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
+python scripts/test_rom.py D:/PPSSPP release/v1.2/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
+./scripts/test_setup.ps1 -Zip release/v1.2/psp-library-street-6.60.zip
 ```
 
 The ROM test replays emulator file events and boots the moved EBOOT. The setup test exercises conflict detection, backups, repeated installation and rollback on a disposable directory. The recorder test runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.

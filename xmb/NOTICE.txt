@@ -12,3 +12,8 @@ revision. stubs.S is a subset of func_stubs.S. The other files adapt
 categories_lite.h, gcpatches.c, utils.c, main.c, vshitem.c, multims.c
 and imports.S to a single optional launcher. Whitespace was normalized.
 The add-on uses the PRO SystemCtrlForUser and KUBridge interfaces.
+Version 1.2 uses the Game storage call and chains the existing handler.
+launcher.h contains the shared callbacks. Compatibility was reviewed
+against XMB Item Hider v1.8 by wad11656 and contributors
+https://github.com/wad11656/XMB-Item-Hider-PSP/tree/v1.8
+No third-party PRX, theme files or user configurations are included.

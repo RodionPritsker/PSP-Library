@@ -28,71 +28,19 @@
 #include "pspdefs.h"
 #include "menu.h"
 
-PSP_MODULE_INFO("PSPLibraryXMB", 0x0807, 1, 0);
+PSP_MODULE_INFO("PSPLibraryXMB", 0x0807, 1, 2);
 
 extern int sctrlKernelLoadExecVSHMs2(const char *, struct SceKernelLoadExecVSHParam *);
 extern void ClearCaches(void);
-extern void add_vsh_item_stub(void), execute_action_stub(void), paf_get_text_stub(void);
+extern void execute_action_stub(void), paf_get_text_stub(void);
 static STMOD_HANDLER previous;
-static MenuItem entry;
-static int ms_id;
-static int (*add)(void *, int, MenuItem *);
-static int (*execute)(int, int);
-static MenuItem *(*backup)(u32, int, MenuItem *);
-static const unsigned short *(*lookup)(void *, const char *);
-
-static const char *installed(void)
-{
-    SceIoStat st;
-    if (sceIoGetstat(LIBRARY_PATH, &st) == 0 && st.st_size > 40) return LIBRARY_PATH;
-    if (sceIoGetstat(STANDARD_PATH, &st) == 0 && st.st_size > 40) return STANDARD_PATH;
-    return NULL;
-}
-
-static int add_library(void *ctx, int column, MenuItem *item)
-{
-    if (lookup && make_item(column, item, &entry) && installed()) {
-        ms_id = item->id;
-        add(ctx, column, &entry);
-    }
-    return add(ctx, column, item);
-}
-
-static const unsigned short *title(void *ctx, const char *name)
-{
-    static const unsigned short label[] = {'P','S','P',' ','L','i','b','r','a','r','y',0};
-    return same(name, LIBRARY_TEXT) ? label : lookup(ctx, name);
-}
-
-static MenuItem *restore(u32 arg, int column, MenuItem *item)
-{
-    if (item && item->id == LIBRARY_ID && is_library(item->action, item->arg)) {
-        item->id = ms_id;
-        return item;
-    }
-    return backup(arg, column, item);
-}
-
-static int open_library(int action, int arg)
-{
-    struct SceKernelLoadExecVSHParam p = {0};
-    const char *path;
-    if (!is_library(action, arg)) return execute(action, arg);
-    path = installed();
-    if (!path) return 0;
-    p.size = sizeof(p);
-    p.args = 1;
-    while (path[p.args - 1]) ++p.args;
-    p.argp = (void *)path;
-    p.key = "game";
-    return sctrlKernelLoadExecVSHMs2(path, &p);
-}
+#include "launcher.h"
 
 /* GCLite 1.5, utils.c and categories_lite.h */
 #define MAKE_CALL(a, f) _sw(0x0C000000 | (((u32)(f) >> 2)  & 0x03ffffff), a);
 #define MAKE_JUMP(a, f) _sw(0x08000000 | (((u32)(f) & 0x0ffffffc) >> 2), a);
 #define MAKE_STUB(a, f) {u32 addr = a; _sw(0x08000000 | (((u32)(f) & 0x0ffffffc) >> 2), addr); _sw(0, addr+4); }
-#define U_EXTRACT_CALL(x) ((((u32)_lw((u32)x)) & ~0x0C000000) << 2)
+#define U_EXTRACT_CALL(x) call_target((x), _lw(x))
 static void *redir2stub(u32 address, void *stub, void *redir)
 {
     _sw(_lw(address), (u32)stub);
@@ -111,7 +59,8 @@ static void *redir_call(u32 address, void *func)
 
 /* GCLite gcpatches.c, 6.60 column. Decline an incompatible or already
  * redirected entry. Only the VSH and its presentation framework are used. */
-enum { VSH_ADD = 0x22648, VSH_EXECUTE = 0x16A70, VSH_BACKUP = 0x22598, PAF_TEXT = 0x3C5EC };
+enum { VSH_ADD = 0x22648, VSH_GAME = 0x23CE8, VSH_EXECUTE = 0x16A70,
+       VSH_BACKUP = 0x22598, PAF_TEXT = 0x3C5EC };
 
 static int usable(const SceModule2 *m, u32 offset)
 {
@@ -128,21 +77,29 @@ static int usable(const SceModule2 *m, u32 offset)
 static int on_start(SceModule2 *m)
 {
     u32 base = m->text_addr;
+    int vsh = !add && same(m->modname, "vsh_module") &&
+        m->text_size >= VSH_GAME + 8 && !(base & 3);
+    /* Observe the stock Game call before chaining. XMBIH 1.8 installs
+       its own column remapping during previous(). Keep that destination,
+       leaving its shared AddVshItem and the other media calls untouched. */
+    u32 site = base + VSH_GAME;
+    int stock = vsh && U_EXTRACT_CALL(site) == base + VSH_ADD &&
+        _lw(base + VSH_ADD) == 0x27bdffc0;
+    int result = previous ? previous(m) : 0;
     if (!lookup && same(m->modname, "scePaf_Module") && usable(m, PAF_TEXT)) {
         lookup = redir2stub(base + PAF_TEXT, paf_get_text_stub, title);
         ClearCaches();
-    } else if (!add && same(m->modname, "vsh_module") &&
-               usable(m, VSH_ADD) && usable(m, VSH_EXECUTE) &&
-               (_lw(base + VSH_BACKUP) >> 26) == 3) {
+    } else if (stock && lookup && usable(m, VSH_EXECUTE) &&
+               game_route(base + VSH_ADD, U_EXTRACT_CALL(site), (u32)previous)) {
         u32 target = U_EXTRACT_CALL(base + VSH_BACKUP);
         if (target >= base && target - base < m->text_size) {
             backup = redir_call(base + VSH_BACKUP, restore);
             execute = redir2stub(base + VSH_EXECUTE, execute_action_stub, open_library);
-            add = redir2stub(base + VSH_ADD, add_vsh_item_stub, add_library);
+            add = redir_call(site, add_library);
             ClearCaches();
         }
     }
-    return previous ? previous(m) : 0;
+    return result;
 }
 
 int module_start(SceSize size, void *arg)

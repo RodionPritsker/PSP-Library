@@ -1,0 +1,77 @@
+/* GPL-3.0-or-later. PSP Library VSH callbacks, see NOTICE.txt. */
+static u32 call_target(u32 site, u32 word)
+{
+    if (word >> 26 != 3) return 0;
+    return ((site + 4) & 0xf0000000u) | ((word & 0x03ffffffu) << 2);
+}
+
+/* PRO returns the kernel alias of the previous module-start callback.
+   With XMBIH 1.8 immediately before us, the storage wrapper is in the
+   same <64 KiB user module. Reject absent, remote or recursive targets. */
+static int game_route(u32 native, u32 target, u32 handler)
+{
+    if (target == native) return 1;
+    handler &= 0x7fffffffu;
+    return target >= 0x08800000u && target < 0x0c000000u &&
+        target != handler && (target > handler ? target - handler : handler - target) < 65536;
+}
+
+static MenuItem entry;
+static int ms_id, added;
+static void *last_context;
+static int (*add)(void *, int, MenuItem *);
+static int (*execute)(int, int);
+static MenuItem *(*backup)(u32, int, MenuItem *);
+static const unsigned short *(*lookup)(void *, const char *);
+
+static const char *installed(void)
+{
+    SceIoStat st;
+    if (sceIoGetstat(LIBRARY_PATH, &st) == 0 && st.st_size > 40) return LIBRARY_PATH;
+    if (sceIoGetstat(STANDARD_PATH, &st) == 0 && st.st_size > 40) return STANDARD_PATH;
+    return NULL;
+}
+
+static int add_library(void *ctx, int column, MenuItem *item)
+{
+    /* Only the native Game storage call comes here. Preserve the handler
+       installed by XMBIH for BOTH rows and return the real storage row. */
+    if (lookup && (!added || last_context != ctx) &&
+        make_item(column, item, &entry) && installed()) {
+        ms_id = item->id;
+        last_context = ctx;
+        added = 1;
+        if (add(ctx, column, &entry) < 0) added = 0;
+    }
+    return add(ctx, column, item);
+}
+
+static const unsigned short *title(void *ctx, const char *name)
+{
+    static const unsigned short label[] = {'P','S','P',' ','L','i','b','r','a','r','y',0};
+    return same(name, LIBRARY_TEXT) ? label : lookup(ctx, name);
+}
+
+static MenuItem *restore(u32 arg, int column, MenuItem *item)
+{
+    if (item && item->id == LIBRARY_ID && is_library(item->action, item->arg)) {
+        item->id = ms_id;
+        return item;
+    }
+    return backup(arg, column, item);
+}
+
+static int open_library(int action, int arg)
+{
+    struct SceKernelLoadExecVSHParam p = {0};
+    const char *path;
+    if (!is_library(action, arg)) return execute(action, arg);
+    path = installed();
+    if (!path) return 0;
+    p.size = sizeof(p);
+    p.args = 1;
+    while (path[p.args - 1]) ++p.args;
+    p.argp = (void *)path;
+    p.key = "game";
+    return sctrlKernelLoadExecVSHMs2(path, &p);
+}

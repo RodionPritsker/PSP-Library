@@ -3,6 +3,7 @@
 #define PSPL_XMB_MENU_H
 #include <stdint.h>
 
+/* Uncompacted category at the Game storage call, before XMBIH runs. */
 #define GAME_COLUMN 5
 #define GAME_ACTION 15
 #define LIBRARY_ID 151
@@ -33,6 +34,9 @@ static int make_item(int column, const MenuItem *ms, MenuItem *item)
     if (column != GAME_COLUMN || !ms || !same(ms->text, "msgshare_ms")) return 0;
     for (i = 0; i < sizeof(*item); ++i)
         ((unsigned char *)item)[i] = ((const unsigned char *)ms)[i];
+    /* An independent row, not another removable device. XMBIH uses the
+       low byte of relocate to find the native storage row on boot/wake. */
+    item->relocate = 0;
     item->id = LIBRARY_ID;
     item->action = GAME_ACTION;
     item->arg = LIBRARY_ACTION;

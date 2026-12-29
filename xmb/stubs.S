@@ -19,6 +19,5 @@
 
 #include "stub_macro.s"
 
-CREATE_STUB add_vsh_item_stub
 CREATE_STUB execute_action_stub
 CREATE_STUB paf_get_text_stub

@@ -15,14 +15,17 @@ $hash = (Get-FileHash -LiteralPath $old).Hash
 $before = "ms0:/seplugins/SAMPLE.prx 1" + [char]10 + 'ms0:/seplugins/PSPLTRACKER.prx 0'
 [IO.File]::WriteAllText($game, $before)
 [IO.File]::WriteAllText($vsh, 'ms0:/seplugins/category_lite.prx 1')
-$blocked = $false
-try { & $setup -Mode Enable } catch { $blocked = $_.Exception.Message -like 'An XMB customization*' }
-if (!$blocked -or [IO.File]::ReadAllText($game) -cne $before) { throw 'Conflict handling failed' }
+& $setup -Mode Enable
+if (!(Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $new) -or
+    [IO.File]::ReadAllText($vsh) -cne 'ms0:/seplugins/category_lite.prx 1') { throw 'Conflict fallback failed' }
 [IO.File]::WriteAllText($vsh, 'ms0:/seplugins/other.prx 1')
+[IO.File]::WriteAllText($game, $before)
 & $setup -Mode Enable
+if (!(Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $new)) { throw 'Lost normal launcher' }
 $backups = Get-ChildItem (Join-Path $root 'PSP\PSPLibrary-backups') -Filter GAME.TXT -Recurse
-if ([IO.File]::ReadAllText($backups[0].FullName) -cne $before) { throw 'Backup mismatch' }
+if (@($backups | Where-Object { [IO.File]::ReadAllText($_.FullName) -ceq $before }).Count -lt 2) { throw 'Backup mismatch' }
 & $setup -Mode Enable
+& $setup -Mode Direct
 if ((Test-Path -LiteralPath $old) -or (Get-FileHash -LiteralPath $new).Hash -ne $hash) { throw 'Move failed' }
 foreach ($f in @($game, $pops, $vsh)) {
     $data = [IO.File]::ReadAllText($f)
