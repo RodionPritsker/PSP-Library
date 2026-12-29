@@ -1,4 +1,5 @@
 #include "psplibrary/ui.h"
+#include "../core/statistics.h"
 
 #include <pspctrl.h>
 #include <pspkernel.h>
@@ -39,11 +40,16 @@
 typedef enum {
     UI_OVERLAY_NONE = 0,
     UI_OVERLAY_MENU,
-    UI_OVERLAY_SETTINGS
+    UI_OVERLAY_SETTINGS,
+    UI_OVERLAY_STATS,
+    UI_OVERLAY_SAVE_ERROR
 } ui_overlay_t;
 
 typedef struct {
     int detail;
+    size_t history_offset;
+    size_t history_count;
+    pspl_platform_t stats_filter;
     ui_overlay_t overlay;
     size_t menu_selected;
     size_t settings_selected;
@@ -55,26 +61,25 @@ typedef struct {
 
 static void format_date(uint32_t timestamp, char output[16])
 {
-    time_t value;
-    struct tm *local;
-    if (timestamp == 0) {
-        snprintf(output, 16, "--/--/----");
-        return;
-    }
-    value = (time_t)timestamp;
-    local = localtime(&value);
-    if (local == NULL) {
-        snprintf(output, 16, "--/--/----");
-        return;
-    }
-    snprintf(output, 16, "%02d/%02d/%04d", local->tm_mday, local->tm_mon + 1,
-             local->tm_year + 1900);
+    time_t value = (time_t)timestamp;
+    struct tm *local = timestamp && value > 0 ? localtime(&value) : NULL;
+    if (local == NULL || strftime(output, 16, "%d/%m/%Y", local) == 0)
+        strcpy(output, "--/--/----");
+}
+
+static void format_playtime(uint64_t seconds, char output[24])
+{
+    if (seconds && seconds < 60)
+        snprintf(output, 24, "%u SEC", (unsigned)seconds);
+    else
+        snprintf(output, 24, "%02llu:%02u", (unsigned long long)(seconds / 3600),
+                 (unsigned)(seconds / 60 % 60));
 }
 
 static void draw_pill(float x, float y, float width, const char *label, uint32_t color)
 {
     pspl_gfx_fill_rect(x, y, width, 20.0f, color);
-    pspl_text_draw_centered(x, y + 4.0f, width, label, 1, COLOR_TEXT);
+    pspl_text_draw_centered(x, y + 2.0f, width, label, 1, COLOR_TEXT);
 }
 
 static float ui_text_width(const char *text, int scale)
@@ -106,54 +111,30 @@ static float list_duration_column_width(void)
 static void draw_header(const ui_state_t *state, int demo_mode, size_t count,
                         size_t page, size_t pages)
 {
+    static const char *const sorts[] = { "TITLE", "TIME", "RECENT" };
     const char *platform = pspl_platform_name(state->navigation.filter);
     const char *mode = demo_mode == 2 ? "TEST 100" : demo_mode ? "DEMO" : "MY LIBRARY";
-    const float right = 472.0f;
-    const float gap = 8.0f;
-    char page_text[32];
-    float title_end;
-    float version_x;
-    float version_width;
-    float page_width;
-    float page_x;
-    float mode_width;
-    float mode_x;
-    float pill_width;
-    float pill_x;
-    float left_limit;
-
-    pspl_gfx_fill_rect(0.0f, 0.0f, 480.0f, 34.0f, COLOR_PANEL);
-    pspl_gfx_fill_rect(0.0f, 33.0f, 480.0f, 1.0f, COLOR_BORDER);
-    pspl_text_draw(12.0f, 4.0f, "PSP LIBRARY", 2, COLOR_TEXT);
-    title_end = 12.0f + ui_text_width("PSP LIBRARY", 2);
-    version_x = title_end + 10.0f;
-    version_width = ui_text_width("V0.3.2", 1);
-    snprintf(page_text, sizeof(page_text), "%lu/%lu %lu GAMES",
-             (unsigned long)page, (unsigned long)pages, (unsigned long)count);
-    page_width = ui_text_width(page_text, 1);
-    page_x = right - page_width;
-    mode_width = ui_text_width(mode, 1);
-    mode_x = page_x - gap - mode_width;
-    pill_width = ui_text_width(platform, 1) + 12.0f;
-    if (pill_width < 46.0f) pill_width = 46.0f;
-    if (pill_width > 76.0f) pill_width = 76.0f;
-    pill_x = mode_x - gap - pill_width;
-    left_limit = version_x + version_width + gap;
-    if (pill_x < left_limit) {
-        float available = mode_x - gap - left_limit;
-        if (available >= 44.0f) {
-            pill_x = left_limit;
-            pill_width = available;
-        }
-    }
-    pspl_text_draw_clipped(version_x, 9.0f,
-                           pill_x - gap - version_x, "V0.3.2", 1, COLOR_MUTED);
-    draw_pill(pill_x, 7.0f, pill_width, platform, COLOR_ACCENT_SOFT);
-    pspl_text_draw(mode_x, 9.0f, mode, 1, COLOR_MUTED);
-    pspl_text_draw(page_x, 9.0f, page_text, 1, COLOR_TEXT);
+    char page_text[36];
+    float right = 470.0f;
+    float width;
+    pspl_gfx_fill_rect(0, 0, 480, 34, COLOR_PANEL);
+    pspl_gfx_fill_rect(0, 33, 480, 1, COLOR_BORDER);
+    pspl_text_draw(10, 4, "PSP LIBRARY", 2, COLOR_TEXT);
+    snprintf(page_text, sizeof(page_text), "%lu %s   %lu/%lu", (unsigned long)count,
+             count == 1 ? "GAME" : "GAMES", (unsigned long)page, (unsigned long)pages);
+    right -= ui_text_width(page_text, 1);
+    pspl_text_draw(right, 9, page_text, 1, COLOR_TEXT);
+    right -= 12 + ui_text_width(mode, 1);
+    pspl_text_draw(right, 9, mode, 1, COLOR_MUTED);
+    width = ui_text_width(platform, 1) + 18;
+    right -= 10 + width;
+    draw_pill(right, 7, width, platform, COLOR_ACCENT_SOFT);
+    right -= 12 + ui_text_width(sorts[state->navigation.sort], 1);
+    pspl_text_draw(right, 9, sorts[state->navigation.sort], 1, COLOR_ACCENT);
+    if (right > 169) pspl_text_draw(130, 9, "V0.5", 1, COLOR_MUTED);
 }
 
-static void draw_footer(const ui_state_t *state)
+static void draw_footer(void)
 {
     const char *full_labels[6] = {
         "D-PAD MOVE", "X OPEN", "SELECT GRID/LIST", "START SORT", "L/R FILTER", "TRI MENU"
@@ -168,8 +149,6 @@ static void draw_footer(const ui_state_t *state)
     float gap;
     float x = 8.0f;
     size_t i;
-
-    (void)state;
 
     pspl_gfx_fill_rect(0.0f, 250.0f, 480.0f, 22.0f, COLOR_PANEL);
     pspl_gfx_fill_rect(0.0f, 250.0f, 480.0f, 1.0f, COLOR_BORDER);
@@ -205,10 +184,10 @@ static void draw_footer(const ui_state_t *state)
 static void draw_main_menu(const ui_state_t *state)
 {
     const float panel_x = 112.0f;
-    const float panel_y = 62.0f;
+    const float panel_y = 46.0f;
     const float panel_width = 256.0f;
-    const float panel_height = 148.0f;
-    const char *items[2] = { "SETTINGS", "EXIT PSP LIBRARY" };
+    const float panel_height = 180.0f;
+    const char *items[3] = { "SETTINGS", "STATISTICS", "EXIT PSP LIBRARY" };
     size_t i;
 
     /* A translucent black veil separates the compact menu without allocating a texture. */
@@ -216,7 +195,7 @@ static void draw_main_menu(const ui_state_t *state)
     pspl_gfx_fill_rect(panel_x, panel_y, panel_width, panel_height, COLOR_PANEL);
     pspl_gfx_rect(panel_x, panel_y, panel_width, panel_height, COLOR_SELECTED_BORDER, 2.0f);
     pspl_text_draw_centered(panel_x, panel_y + 12.0f, panel_width, "MAIN MENU", 2, COLOR_TEXT);
-    for (i = 0; i < 2U; ++i) {
+    for (i = 0; i < 3U; ++i) {
         float y = panel_y + 48.0f + (float)i * 32.0f;
         if (i == state->menu_selected)
             pspl_gfx_fill_rect(panel_x + 16.0f, y, panel_width - 32.0f, 26.0f,
@@ -224,7 +203,7 @@ static void draw_main_menu(const ui_state_t *state)
         pspl_text_draw_centered(panel_x + 16.0f, y + 5.0f, panel_width - 32.0f,
                                 items[i], 1, i == state->menu_selected ? COLOR_TEXT : COLOR_MUTED);
     }
-    pspl_text_draw_centered(panel_x, panel_y + 124.0f, panel_width,
+    pspl_text_draw_centered(panel_x, panel_y + 156.0f, panel_width,
                             "X SELECT   O CLOSE", 1, COLOR_ACCENT);
 }
 
@@ -255,7 +234,7 @@ static void draw_settings(const ui_state_t *state)
     pspl_text_draw(value_x, 64.0f,
                    state->preview_theme.mode == PSPL_THEME_LIGHT ? "LIGHT" : "DARK",
                    1, COLOR_TEXT);
-    pspl_text_draw(368.0f, 64.0f, "L/R", 1, COLOR_ACCENT);
+    pspl_text_draw(349.0f, 64.0f, "LEFT/RIGHT", 1, COLOR_ACCENT);
 
     draw_settings_row(96.0f, 53.0f, state->settings_selected == 1U);
     pspl_text_draw(left + 10.0f, 105.0f, "ACCENT COLOR", 1, COLOR_MUTED);
@@ -270,7 +249,7 @@ static void draw_settings(const ui_state_t *state)
                       i == (size_t)state->preview_theme.accent ? COLOR_TEXT : COLOR_BORDER,
                       i == (size_t)state->preview_theme.accent ? 2.0f : 1.0f);
     }
-    pspl_text_draw(368.0f, 105.0f, "L/R", 1, COLOR_ACCENT);
+    pspl_text_draw(349.0f, 105.0f, "LEFT/RIGHT", 1, COLOR_ACCENT);
 
     if (state->settings_error)
         pspl_text_draw_centered(36.0f, 154.0f, 408.0f, "SAVE FAILED - TRY AGAIN", 1, COLOR_ACCENT);
@@ -306,12 +285,12 @@ static void draw_grid(const pspl_library_t *library, const ui_state_t *state,
         float y = 39.0f + row * 104.0f;
         int selected = i == state->navigation.selected;
         pspl_gfx_fill_rect(x, y, 150.0f, 98.0f, selected ? COLOR_SELECTED : COLOR_PANEL);
-        pspl_gfx_rect(x, y, 150.0f, 98.0f, selected ? COLOR_SELECTED : COLOR_BORDER, 1.0f);
-        if (selected) pspl_gfx_rect(x, y, 150.0f, 98.0f, COLOR_SELECTED_BORDER, 2.0f);
+        pspl_gfx_rect(x, y, 150.0f, 98.0f, selected ? COLOR_SELECTED_BORDER : COLOR_BORDER,
+                      selected ? 2.0f : 1.0f);
         pspl_image_draw(images, game, x + 6.0f, y + 7.0f, 58.0f, 84.0f);
-        pspl_text_draw_wrapped(x + 69.0f, y + 7.0f, 74.0f, game->title, 1, 2, COLOR_TEXT);
-        pspl_text_draw_clipped(x + 69.0f, y + 50.0f, 74.0f, game->platform, 1, COLOR_ACCENT);
-        pspl_text_draw(x + 69.0f, y + 68.0f,
+        pspl_text_draw_wrapped(x + 69.0f, y + 7.0f, 74.0f, game->title, 1, 3, COLOR_TEXT);
+        pspl_text_draw_clipped(x + 69.0f, y + 56.0f, 74.0f, game->platform, 1, selected ? COLOR_TEXT : COLOR_ACCENT);
+        pspl_text_draw(x + 69.0f, y + 73.0f,
                        pspl_format_duration(game->total_seconds, duration, sizeof(duration)),
                        1, COLOR_TEXT);
     }
@@ -353,7 +332,7 @@ static void draw_list(const pspl_library_t *library, const ui_state_t *state,
         platform_width = ui_text_width(game->platform, 1);
         pspl_text_draw_clipped(47.0f, y + 5.0f, title_width, game->title, 1, COLOR_TEXT);
         if (platform_width + 1.0f <= platform_column_width)
-            pspl_text_draw(platform_x, y + 5.0f, game->platform, 1, COLOR_ACCENT);
+            pspl_text_draw(platform_x, y + 5.0f, game->platform, 1, selected ? COLOR_TEXT : COLOR_ACCENT);
         else
             pspl_text_draw_clipped(platform_x, y + 5.0f, platform_column_width,
                                    game->platform, 1, COLOR_ACCENT);
@@ -364,62 +343,102 @@ static void draw_list(const pspl_library_t *library, const ui_state_t *state,
 
 static void draw_stat(float x, float y, float width, const char *label, const char *value)
 {
-    pspl_gfx_fill_rect(x, y, width, 43.0f, COLOR_PANEL);
-    pspl_text_draw(x + 8.0f, y + 4.0f, label, 1, COLOR_MUTED);
-    pspl_text_draw(x + 8.0f, y + 19.0f, value, 1, COLOR_TEXT);
+    pspl_gfx_fill_rect(x, y, width, 43, COLOR_PANEL);
+    pspl_text_draw(x + 8, y + 3, label, 1, COLOR_MUTED);
+    pspl_text_draw_clipped(x + 8, y + 18, width - 12, value,
+                           ui_text_width(value, 2) <= width - 12 ? 2 : 1, COLOR_TEXT);
 }
 
-static void draw_detail(const pspl_library_t *library, const ui_state_t *state,
-                        const size_t *indices, int count, pspl_image_cache_t *images)
+static void draw_statistics(const pspl_library_t *library, pspl_platform_t filter)
 {
-    const pspl_game_t *game;
-    char duration[16];
-    char first_date[16];
-    char last_date[16];
+    pspl_summary_t summary;
+    char total[24], sessions[24], games[16];
     size_t i;
-    int shown = 0;
-    if (count <= 0 || state->navigation.selected >= (size_t)count) {
-        pspl_text_draw_centered(20.0f, 110.0f, 440.0f, "NO GAME SELECTED", 2, COLOR_TEXT);
-        return;
+    pspl_summarize(library, filter, &summary);
+    format_playtime(summary.seconds, total);
+    snprintf(sessions, sizeof(sessions), "%llu", (unsigned long long)summary.sessions);
+    snprintf(games, sizeof(games), "%lu", (unsigned long)summary.games);
+    pspl_gfx_fill_rect(0, 0, 480, 34, COLOR_PANEL);
+    pspl_text_draw(12, 4, "STATISTICS", 2, COLOR_TEXT);
+    draw_pill(393, 7, 75, pspl_platform_name(filter), COLOR_ACCENT_SOFT);
+    draw_stat(12, 41, 183, "PLAY TIME", total);
+    draw_stat(201, 41, 155, "SESSIONS", sessions);
+    draw_stat(362, 41, 106, "GAMES", games);
+    pspl_text_draw(14, 89, "MOST PLAYED", 1, COLOR_ACCENT);
+    if (summary.top[0] == NULL)
+        pspl_text_draw_centered(12, 148, 456, "NO PLAY TIME YET", 2, COLOR_MUTED);
+    for (i = 0; i < PSPL_TOP_GAMES && summary.top[i]; ++i) {
+        const pspl_game_t *game = summary.top[i];
+        float y = 110 + 27 * i;
+        float bar = 450.0f * game->total_seconds / summary.top[0]->total_seconds;
+        char rank[2] = { (char)('1' + i), 0 };
+        format_playtime(game->total_seconds, total);
+        pspl_text_draw(14, y, rank, 1, COLOR_ACCENT);
+        pspl_text_draw_clipped(35, y, 275, game->title, 1, COLOR_TEXT);
+        pspl_text_draw_clipped(320, y, 55, game->platform, 1, COLOR_MUTED);
+        pspl_text_draw(465 - ui_text_width(total, 1), y, total, 1, COLOR_TEXT);
+        pspl_gfx_fill_rect(15, y + 18, 450, 3, COLOR_ACCENT_SOFT);
+        pspl_gfx_fill_rect(15, y + 18, bar < 1 ? 1 : bar, 3, COLOR_ACCENT);
     }
-    game = &library->games[indices[state->navigation.selected]];
-    format_date(game->first_started_at, first_date);
-    format_date(game->last_started_at, last_date);
-    pspl_text_draw(12.0f, 4.0f, "GAME DETAILS", 2, COLOR_TEXT);
-    pspl_text_draw(468.0f - ui_text_width("O BACK", 1), 9.0f, "O BACK", 1, COLOR_ACCENT);
-    pspl_image_draw(images, game, 14.0f, 45.0f, 110.0f, 158.0f);
-    pspl_text_draw_wrapped(140.0f, 41.0f, 325.0f, game->title, 2, 2, COLOR_TEXT);
-    pspl_text_draw(140.0f, 78.0f, game->platform, 1, COLOR_ACCENT);
-    pspl_text_draw(192.0f, 78.0f, "OFFLINE LIBRARY", 1, COLOR_MUTED);
-    pspl_format_duration(game->total_seconds, duration, sizeof(duration));
-    draw_stat(140.0f, 95.0f, 148.0f, "TOTAL TIME", duration);
-    {
-        char sessions[16];
-        snprintf(sessions, sizeof(sessions), "%lu", (unsigned long)game->session_count);
-        draw_stat(296.0f, 95.0f, 79.0f, "SESSIONS", sessions);
+    pspl_gfx_fill_rect(0, 250, 480, 22, COLOR_PANEL);
+    pspl_text_draw(12, 253, "L/R PLATFORM", 1, COLOR_ACCENT);
+    pspl_text_draw(416, 253, "O BACK", 1, COLOR_TEXT);
+}
+
+static void draw_detail(const pspl_library_t *library, ui_state_t *state,
+                        const size_t *indices, int demo_mode, pspl_image_cache_t *images)
+{
+    const pspl_game_t *game = &library->games[indices[state->navigation.selected]];
+    const pspl_session_t *rows[PSPL_HISTORY_ROWS] = { NULL };
+    char duration[24], date[16], sessions[16], page[32];
+    size_t i;
+    pspl_gfx_fill_rect(0, 0, 480, 34, COLOR_PANEL);
+    pspl_text_draw(12, 4, "GAME DETAILS", 2, COLOR_TEXT);
+    draw_pill(393, 7, 75, game->platform, COLOR_ACCENT_SOFT);
+    pspl_image_draw(images, game, 14, 43, 110, 158);
+    pspl_text_draw_wrapped(140, 37, 325, game->title, 2, 2, COLOR_TEXT);
+    format_playtime(game->total_seconds, duration);
+    draw_stat(140, 90, 118, "PLAY TIME", duration);
+    snprintf(sessions, sizeof(sessions), "%lu", (unsigned long)game->session_count);
+    draw_stat(264, 90, 100, "SESSIONS", sessions);
+    format_playtime(game->session_count ? game->total_seconds / game->session_count : 0, duration);
+    draw_stat(370, 90, 98, "AVERAGE", duration);
+    format_date(game->first_started_at, date);
+    pspl_text_draw(14, 206, "FIRST", 1, COLOR_MUTED);
+    pspl_text_draw(53, 206, date, 1, COLOR_TEXT);
+    format_date(game->last_started_at, date);
+    pspl_text_draw(14, 224, "LAST", 1, COLOR_MUTED);
+    pspl_text_draw(53, 224, date, 1, COLOR_TEXT);
+    state->history_count = pspl_history(library, game->id, state->history_offset, rows);
+    pspl_text_draw(140, 141, "SESSION HISTORY", 1, COLOR_ACCENT);
+    if (!state->history_count) pspl_text_draw(140, 172, "NO COMPLETED SESSIONS", 1, COLOR_MUTED);
+    else {
+        snprintf(page, sizeof(page), "%lu/%lu", (unsigned long)(state->history_offset / PSPL_HISTORY_ROWS + 1),
+                 (unsigned long)((state->history_count - 1) / PSPL_HISTORY_ROWS + 1));
+        pspl_text_draw(466 - ui_text_width(page, 1), 141, page, 1, COLOR_MUTED);
     }
-    draw_stat(383.0f, 95.0f, 82.0f, "LAST", last_date);
-    pspl_text_draw(140.0f, 151.0f, "FIRST PLAYED", 1, COLOR_MUTED);
-    pspl_text_draw(237.0f, 151.0f, first_date, 1, COLOR_TEXT);
-    pspl_text_draw(140.0f, 168.0f, "COVER", 1, COLOR_MUTED);
-    pspl_text_draw(187.0f, 168.0f, game->cover_path[0] ? "LOCAL PNG" : "PLACEHOLDER", 1, COLOR_TEXT);
-    pspl_text_draw(140.0f, 188.0f, "RECENT SESSIONS", 1, COLOR_ACCENT);
-    for (i = library->session_count; i > 0 && shown < 3; --i) {
-        const pspl_session_t *session = &library->sessions[i - 1];
-        if (strcmp(session->game_id, game->id) == 0) {
-            char date[16];
-            char row[48];
-            format_date(session->started_at, date);
-            snprintf(row, sizeof(row), "%s   %s", date,
-                     pspl_format_duration(session->duration_seconds, duration, sizeof(duration)));
-            pspl_text_draw(140.0f, 202.0f + shown * 14.0f, row, 1, COLOR_TEXT);
-            ++shown;
-        }
+    for (i = 0; i < PSPL_HISTORY_ROWS && rows[i]; ++i) {
+        float y = 162 + 20 * i;
+        const pspl_session_t *record = rows[i];
+        time_t start = (time_t)record->started_at;
+        struct tm *local = start > 0 ? localtime(&start) : NULL;
+        char clock[8];
+        if (!local || !strftime(clock, sizeof(clock), "%H:%M", local)) strcpy(clock, "--:--");
+        format_date(record->started_at, date);
+        snprintf(duration, sizeof(duration), "%02lu:%02u:%02u",
+                 (unsigned long)(record->duration_seconds / 3600),
+                 (unsigned)(record->duration_seconds / 60 % 60), (unsigned)(record->duration_seconds % 60));
+        pspl_gfx_fill_rect(140, y - 2, 328, 19, COLOR_PANEL);
+        pspl_text_draw(147, y, date, 1, COLOR_TEXT);
+        pspl_text_draw(241, y, clock, 1, COLOR_MUTED);
+        pspl_text_draw(461 - ui_text_width(duration, 1), y, duration, 1, COLOR_TEXT);
     }
-    if (shown == 0) pspl_text_draw(140.0f, 202.0f, "NO COMPLETED SESSIONS", 1, COLOR_MUTED);
-    pspl_gfx_fill_rect(0.0f, 250.0f, 480.0f, 22.0f, COLOR_PANEL);
-    pspl_text_draw(14.0f, 258.0f, "O BACK", 1, COLOR_ACCENT);
-    pspl_text_draw(74.0f, 258.0f, "SQUARE TEST SESSION", 1, COLOR_MUTED);
+    pspl_gfx_fill_rect(0, 250, 480, 22, COLOR_PANEL);
+    pspl_text_draw(12, 253, "O BACK", 1, COLOR_TEXT);
+    if (state->history_count > PSPL_HISTORY_ROWS)
+        pspl_text_draw(86, 253, "LEFT/RIGHT HISTORY", 1, COLOR_ACCENT);
+    if (demo_mode) pspl_text_draw(252, 253, "SQUARE +45 SEC", 1, COLOR_MUTED);
+    pspl_text_draw(400, 253, "TRI MENU", 1, COLOR_TEXT);
 }
 
 static int preload_next_cover(const pspl_library_t *library, const ui_state_t *state,
@@ -439,20 +458,23 @@ static int preload_next_cover(const pspl_library_t *library, const ui_state_t *s
     return 0;
 }
 
-static void generate_test_session(pspl_library_t *library, size_t *indices, int count,
-                                  size_t selected)
+static int generate_test_session(pspl_library_t *library, pspl_game_t *game, const char *path)
 {
-    pspl_event_t event;
-    uint32_t now;
-    if (count <= 0 || selected >= (size_t)count) return;
-    now = pspl_library_now();
-    event.game_id = library->games[indices[selected]].id;
-    event.type = PSPL_EVENT_GAME_STARTED;
-    event.timestamp = now - 45U;
-    pspl_library_handle_event(library, &event);
+    uint32_t now = pspl_library_now();
+    pspl_event_t event = { PSPL_EVENT_GAME_STARTED, game->id, now - 45U };
+    pspl_game_t before = *game;
+    size_t count = library->session_count;
+    if (now < 45U || library->active_game_id[0]) return -1;
+    if (pspl_library_handle_event(library, &event) != 0) return -1;
     event.type = PSPL_EVENT_GAME_STOPPED;
     event.timestamp = now;
-    pspl_library_handle_event(library, &event);
+    if (pspl_library_handle_event(library, &event) == 0 &&
+        pspl_storage_save(path, library) == 0) return 0;
+    *game = before;
+    library->session_count = count;
+    library->active_game_id[0] = 0;
+    library->active_started_at = 0;
+    return -1;
 }
 
 static uint64_t input_time_us(void)
@@ -499,8 +521,8 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
     }
     memset(&state, 0, sizeof(state));
     pspl_navigation_init(&state.navigation);
-    pspl_theme_config_defaults(&state.saved_theme);
     (void)pspl_theme_config_load(PSPL_THEME_CONFIG_PATH, &state.saved_theme);
+    pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
     state.preview_theme = state.saved_theme;
     pspl_navigation_repeat_init(&repeat);
     if (library->game_count > indices_capacity) {
@@ -522,6 +544,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
         return -1;
     }
     for (;;) {
+        unsigned int pressed, direction;
         size_t visible;
         size_t pages;
         size_t page;
@@ -534,13 +557,17 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             if (pspl_gfx_begin(&gfx) != 0) break;
             pspl_gfx_clear(COLOR_BG);
             if (state.overlay == UI_OVERLAY_SETTINGS) draw_settings(&state);
-            else {
-                if (state.detail) draw_detail(library, &state, indices, count, &images);
+            else if (state.overlay == UI_OVERLAY_STATS) draw_statistics(library, state.stats_filter);
+            else if (state.overlay == UI_OVERLAY_SAVE_ERROR) {
+                pspl_text_draw_centered(10, 106, 460, "SESSION NOT SAVED", 2, COLOR_TEXT);
+                pspl_text_draw_centered(10, 146, 460, "CHECK MEMORY STICK    O BACK", 1, COLOR_ACCENT);
+            } else {
+                if (state.detail) draw_detail(library, &state, indices, demo_mode, &images);
                 else {
                     draw_header(&state, demo_mode, (size_t)count, page, pages);
                     if (state.navigation.grid) draw_grid(library, &state, indices, (size_t)count, &images);
                     else draw_list(library, &state, indices, (size_t)count, &images);
-                    draw_footer(&state);
+                    draw_footer();
                 }
                 if (state.overlay == UI_OVERLAY_MENU) draw_main_menu(&state);
             }
@@ -553,152 +580,137 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
              * next loop. This prevents large PNGs from blocking a half-built
              * frame during startup or navigation.
              */
-            if (preload_next_cover(library, &state, indices, (size_t)count, &images))
+            if (state.overlay == UI_OVERLAY_NONE &&
+                preload_next_cover(library, &state, indices, (size_t)count, &images))
                 dirty = 1;
         }
         sceCtrlReadBufferPositive(&pad, 1);
-        if ((pad.Buttons & PSP_CTRL_TRIANGLE) && !(previous_buttons & PSP_CTRL_TRIANGLE)) {
-            if (state.overlay == UI_OVERLAY_MENU) {
-                state.overlay = UI_OVERLAY_NONE;
-                dirty = 1;
-            } else if (state.overlay == UI_OVERLAY_SETTINGS) {
-                pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
-                state.preview_theme = state.saved_theme;
-                state.settings_error = 0;
-                state.overlay = UI_OVERLAY_NONE;
-                dirty = 1;
-            } else if (!state.detail) {
+        pressed = pad.Buttons & ~previous_buttons;
+        previous_buttons = pad.Buttons;
+        direction = pspl_navigation_repeat(&repeat, navigation_direction(pad.Buttons), input_time_us());
+
+        if ((pressed & PSP_CTRL_TRIANGLE) ||
+            (state.overlay != UI_OVERLAY_NONE && (pressed & PSP_CTRL_CIRCLE))) {
+            if (state.overlay == UI_OVERLAY_NONE) {
                 state.overlay = UI_OVERLAY_MENU;
                 state.menu_selected = 0;
-                pspl_navigation_repeat_init(&repeat);
-                dirty = 1;
             } else {
-                break;
+                if (state.overlay == UI_OVERLAY_SETTINGS)
+                    pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
+                state.overlay = UI_OVERLAY_NONE;
+            }
+            dirty = 1;
+        } else if (state.overlay == UI_OVERLAY_STATS) {
+            if (pressed & PSP_CTRL_LTRIGGER) {
+                state.stats_filter = state.stats_filter == PSPL_PLATFORM_ALL
+                    ? PSPL_PLATFORM_OTHER : state.stats_filter - 1;
+                dirty = 1;
+            } else if (pressed & PSP_CTRL_RTRIGGER) {
+                state.stats_filter = state.stats_filter == PSPL_PLATFORM_OTHER
+                    ? PSPL_PLATFORM_ALL : state.stats_filter + 1;
+                dirty = 1;
             }
         } else if (state.overlay == UI_OVERLAY_MENU) {
-            unsigned int direction = pspl_navigation_repeat(
-                &repeat, navigation_direction(pad.Buttons), input_time_us());
-            if ((direction & PSPL_NAV_UP) != 0U && state.menu_selected > 0U) {
+            if ((direction & PSPL_NAV_UP) && state.menu_selected > 0) {
                 --state.menu_selected;
                 dirty = 1;
-            } else if ((direction & PSPL_NAV_DOWN) != 0U && state.menu_selected < 1U) {
+            } else if ((direction & PSPL_NAV_DOWN) && state.menu_selected < 2) {
                 ++state.menu_selected;
                 dirty = 1;
             }
-            if ((pad.Buttons & PSP_CTRL_CIRCLE) && !(previous_buttons & PSP_CTRL_CIRCLE)) {
-                state.overlay = UI_OVERLAY_NONE;
-                pspl_navigation_repeat_init(&repeat);
-                dirty = 1;
-            } else if ((pad.Buttons & PSP_CTRL_CROSS) && !(previous_buttons & PSP_CTRL_CROSS)) {
-                if (state.menu_selected == 0U) {
+            if (pressed & PSP_CTRL_CROSS) {
+                if (state.menu_selected == 0) {
                     state.preview_theme = state.saved_theme;
-                    state.settings_selected = 0U;
+                    state.settings_selected = 0;
                     state.settings_error = 0;
                     state.overlay = UI_OVERLAY_SETTINGS;
-                    pspl_navigation_repeat_init(&repeat);
-                } else {
-                    break;
-                }
+                } else if (state.menu_selected == 1) {
+                    state.stats_filter = state.navigation.filter;
+                    state.overlay = UI_OVERLAY_STATS;
+                } else break;
                 dirty = 1;
             }
         } else if (state.overlay == UI_OVERLAY_SETTINGS) {
-            unsigned int direction = pspl_navigation_repeat(
-                &repeat, navigation_direction(pad.Buttons), input_time_us());
-            if ((direction & PSPL_NAV_UP) != 0U && state.settings_selected > 0U) {
+            int change = 0;
+            if ((direction & PSPL_NAV_UP) && state.settings_selected > 0) {
                 --state.settings_selected;
                 dirty = 1;
-            } else if ((direction & PSPL_NAV_DOWN) != 0U && state.settings_selected < 3U) {
+            } else if ((direction & PSPL_NAV_DOWN) && state.settings_selected < 3) {
                 ++state.settings_selected;
                 dirty = 1;
             }
-            if ((direction & (PSPL_NAV_LEFT | PSPL_NAV_RIGHT)) != 0U) {
-                int change = (direction & PSPL_NAV_RIGHT) != 0U ? 1 : -1;
-                if (state.settings_selected == 0U) {
+            if ((direction & PSPL_NAV_LEFT) || (pressed & PSP_CTRL_LTRIGGER)) change = -1;
+            else if ((direction & PSPL_NAV_RIGHT) || (pressed & PSP_CTRL_RTRIGGER) ||
+                     (pressed & PSP_CTRL_CROSS)) change = 1;
+            if (change && state.settings_selected < 2) {
+                if (state.settings_selected == 0) {
                     state.preview_theme.mode = state.preview_theme.mode == PSPL_THEME_DARK
                         ? PSPL_THEME_LIGHT : PSPL_THEME_DARK;
-                    pspl_theme_set(state.preview_theme.mode, state.preview_theme.accent);
-                    state.settings_error = 0;
-                    dirty = 1;
-                } else if (state.settings_selected == 1U) {
+                } else {
                     int next = (int)state.preview_theme.accent + change;
                     if (next < PSPL_THEME_AMBER) next = PSPL_THEME_ACCENT_COUNT - 1;
                     if (next >= PSPL_THEME_ACCENT_COUNT) next = PSPL_THEME_AMBER;
                     state.preview_theme.accent = (pspl_theme_accent_t)next;
-                    pspl_theme_set(state.preview_theme.mode, state.preview_theme.accent);
-                    state.settings_error = 0;
-                    dirty = 1;
                 }
-            }
-            if ((pad.Buttons & PSP_CTRL_CIRCLE) && !(previous_buttons & PSP_CTRL_CIRCLE)) {
-                pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
-                state.preview_theme = state.saved_theme;
+                pspl_theme_set(state.preview_theme.mode, state.preview_theme.accent);
                 state.settings_error = 0;
-                state.overlay = UI_OVERLAY_NONE;
-                pspl_navigation_repeat_init(&repeat);
                 dirty = 1;
-            } else if ((pad.Buttons & PSP_CTRL_CROSS) && !(previous_buttons & PSP_CTRL_CROSS)) {
-                if (state.settings_selected == 2U) {
-                    if (pspl_theme_config_save(PSPL_THEME_CONFIG_PATH, &state.preview_theme) == 0) {
-                        state.saved_theme = state.preview_theme;
-                        state.settings_error = 0;
-                        state.overlay = UI_OVERLAY_NONE;
-                        pspl_navigation_repeat_init(&repeat);
-                        dirty = 1;
-                    } else {
-                        state.settings_error = 1;
-                        dirty = 1;
-                    }
-                } else if (state.settings_selected == 3U) {
+            } else if (pressed & PSP_CTRL_CROSS) {
+                if (state.settings_selected == 2 &&
+                    pspl_theme_config_save(PSPL_THEME_CONFIG_PATH, &state.preview_theme) != 0) {
+                    state.settings_error = 1;
+                } else {
+                    if (state.settings_selected == 2) state.saved_theme = state.preview_theme;
                     pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
-                    state.preview_theme = state.saved_theme;
-                    state.settings_error = 0;
                     state.overlay = UI_OVERLAY_NONE;
-                    pspl_navigation_repeat_init(&repeat);
-                    dirty = 1;
                 }
+                dirty = 1;
             }
-        } else if ((pad.Buttons & PSP_CTRL_SELECT) && !(previous_buttons & PSP_CTRL_SELECT) && !state.detail) {
+        } else if (state.overlay == UI_OVERLAY_SAVE_ERROR) {
+            /* Only dismiss buttons handled above are active. */
+        } else if ((pressed & PSP_CTRL_SQUARE) && demo_mode && count) {
+            pspl_game_t *game = &library->games[indices[state.navigation.selected]];
+            if (generate_test_session(library, game, database_path) != 0) {
+                state.overlay = UI_OVERLAY_SAVE_ERROR;
+            } else {
+                state.history_offset = 0;
+                if (pspl_navigation_refresh(&state.navigation, library, indices,
+                                            indices_capacity, &count_size) != 0) break;
+            }
+            dirty = 1;
+        } else if (state.detail) {
+            if (pressed & PSP_CTRL_CIRCLE) {
+                state.detail = 0;
+                dirty = 1;
+            } else if ((direction & PSPL_NAV_RIGHT) &&
+                       state.history_offset + PSPL_HISTORY_ROWS < state.history_count) {
+                state.history_offset += PSPL_HISTORY_ROWS;
+                dirty = 1;
+            } else if ((direction & PSPL_NAV_LEFT) && state.history_offset) {
+                state.history_offset -= PSPL_HISTORY_ROWS;
+                dirty = 1;
+            }
+        } else if (pressed & PSP_CTRL_SELECT) {
             pspl_navigation_toggle_view(&state.navigation);
             dirty = 1;
-        } else if ((pad.Buttons & PSP_CTRL_START) && !(previous_buttons & PSP_CTRL_START) && !state.detail) {
+        } else if (pressed & PSP_CTRL_START) {
             if (pspl_navigation_change_sort(&state.navigation, library, indices,
-                                            indices_capacity, count_size,
-                                            &count_size) != 0) break;
+                                            indices_capacity, count_size, &count_size) != 0) break;
             dirty = 1;
-        } else if ((pad.Buttons & PSP_CTRL_LTRIGGER) && !(previous_buttons & PSP_CTRL_LTRIGGER) && !state.detail) {
-            if (pspl_navigation_change_filter(&state.navigation, -1, library, indices,
-                                              indices_capacity, count_size,
-                                              &count_size) != 0) break;
+        } else if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
+            int step = (pressed & PSP_CTRL_LTRIGGER) ? -1 : 1;
+            if (pspl_navigation_change_filter(&state.navigation, step, library, indices,
+                                              indices_capacity, count_size, &count_size) != 0) break;
             dirty = 1;
-        } else if ((pad.Buttons & PSP_CTRL_RTRIGGER) && !(previous_buttons & PSP_CTRL_RTRIGGER) && !state.detail) {
-            if (pspl_navigation_change_filter(&state.navigation, 1, library, indices,
-                                              indices_capacity, count_size,
-                                              &count_size) != 0) break;
-            dirty = 1;
-        } else if ((pad.Buttons & PSP_CTRL_CROSS) && !(previous_buttons & PSP_CTRL_CROSS) && !state.detail) {
+        } else if ((pressed & PSP_CTRL_CROSS) && count) {
+            state.history_offset = 0;
             state.detail = 1;
             dirty = 1;
-        } else if ((pad.Buttons & PSP_CTRL_CIRCLE) && !(previous_buttons & PSP_CTRL_CIRCLE) && state.detail) {
-            state.detail = 0;
-            dirty = 1;
-        } else if ((pad.Buttons & PSP_CTRL_SQUARE) && !(previous_buttons & PSP_CTRL_SQUARE)) {
-            generate_test_session(library, indices, count, state.navigation.selected);
-            if (!demo_mode) pspl_storage_save(database_path, library);
-            if (pspl_navigation_refresh(&state.navigation, library, indices,
-                                        indices_capacity, &count_size) != 0) break;
-            dirty = 1;
-        } else if (!state.detail) {
-            unsigned int direction = pspl_navigation_repeat(
-                &repeat, navigation_direction(pad.Buttons), input_time_us());
-            if (direction != 0) {
-                pspl_navigation_move(&state.navigation, library, indices,
-                                     count_size, direction);
-                dirty = 1;
-            }
-        } else {
-            pspl_navigation_repeat_init(&repeat);
+        } else if (direction) {
+            size_t current = state.navigation.selected;
+            pspl_navigation_move(&state.navigation, library, indices, count_size, direction);
+            if (current != state.navigation.selected) dirty = 1;
         }
-        previous_buttons = pad.Buttons;
         sceKernelDelayThread(16000);
     }
     free(indices);

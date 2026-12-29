@@ -10,6 +10,7 @@ add_executable(${PROJECT_NAME}
     src/psp/image.c
     src/core/navigation.c
     src/core/core.c
+    src/core/statistics.c
     src/core/storage.c
     src/core/demo.c
     src/core/theme.c
@@ -37,5 +38,5 @@ create_pbp_file(
     BACKGROUND_PATH NULL
     PREVIEW_PATH NULL
     TITLE "PSP Library"
-    VERSION 03.02
+    VERSION 05.00
 )

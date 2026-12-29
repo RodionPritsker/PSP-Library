@@ -57,7 +57,6 @@ static int refresh_list(pspl_navigation_t *navigation,
 {
     int result;
     size_t selected;
-    const char *preferred;
 
     if (navigation == NULL || library == NULL || count == NULL ||
         !valid_filter(navigation->filter)) return -1;
@@ -71,10 +70,9 @@ static int refresh_list(pspl_navigation_t *navigation,
         return 0;
     }
 
-    preferred = navigation->transition_id[0] != '\0'
-        ? navigation->transition_id
-        : navigation->selected_ids[(size_t)navigation->filter];
-    selected = find_id(library, indices, *count, preferred);
+    selected = find_id(library, indices, *count, navigation->transition_id);
+    if (selected == *count)
+        selected = find_id(library, indices, *count, navigation->selected_ids[navigation->filter]);
     if (selected >= *count) selected = 0;
     navigation->selected = selected;
     copy_id(navigation->selected_ids[(size_t)navigation->filter],
@@ -107,10 +105,10 @@ int pspl_navigation_change_filter(pspl_navigation_t *navigation,
                                   size_t *indices, size_t capacity,
                                   size_t current_count, size_t *count)
 {
-    pspl_platform_t next;
+    int next;
     if (navigation == NULL || direction == 0) return -1;
     remember_current(navigation, library, indices, current_count);
-    next = (pspl_platform_t)((int)navigation->filter + (direction > 0 ? 1 : -1));
+    next = (int)navigation->filter + (direction > 0 ? 1 : -1);
     if (next < PSPL_PLATFORM_ALL) next = PSPL_PLATFORM_OTHER;
     if (next > PSPL_PLATFORM_OTHER) next = PSPL_PLATFORM_ALL;
     if (current_count != 0) {
@@ -119,7 +117,7 @@ int pspl_navigation_change_filter(pspl_navigation_t *navigation,
     } else {
         navigation->transition_id[0] = '\0';
     }
-    navigation->filter = next;
+    navigation->filter = (pspl_platform_t)next;
     return refresh_list(navigation, library, indices, capacity, count);
 }
 

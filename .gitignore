@@ -12,7 +12,7 @@ tests/test_core.exe
 *.tmp
 build/
 package/
-PSP/
+/PSP/
 .ppsspp-staging/
 psp-library-ppsspp.zip
 _audit/

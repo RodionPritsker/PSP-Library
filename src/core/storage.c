@@ -4,8 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <errno.h>
 
-#define PSPL_STORAGE_LINE_SIZE 1024
+#define PSPL_STORAGE_LINE_SIZE 1200
 
 static uint32_t crc32_update(uint32_t crc, const unsigned char *data, size_t length)
 {
@@ -149,12 +150,12 @@ int pspl_storage_save(const char *path, const pspl_library_t *library)
     }
     for (i = 0; i < library->game_count; ++i) {
         const pspl_game_t *game = &library->games[i];
-        char id[PSPL_ID_LEN * 2];
-        char title[PSPL_TITLE_LEN * 2];
-        char platform[PSPL_PLATFORM_LEN * 2];
-        char content_key[PSPL_CONTENT_KEY_LEN * 2];
-        char version[PSPL_VERSION_LEN * 2];
-        char cover_path[PSPL_COVER_PATH_LEN * 2];
+        char id[PSPL_ID_LEN * 3];
+        char title[PSPL_TITLE_LEN * 3];
+        char platform[PSPL_PLATFORM_LEN * 3];
+        char content_key[PSPL_CONTENT_KEY_LEN * 3];
+        char version[PSPL_VERSION_LEN * 3];
+        char cover_path[PSPL_COVER_PATH_LEN * 3];
         if (encode_field(game->id, id, sizeof(id)) != 0 ||
             encode_field(game->title, title, sizeof(title)) != 0 ||
             encode_field(game->platform, platform, sizeof(platform)) != 0 ||
@@ -201,10 +202,11 @@ int pspl_storage_save(const char *path, const pspl_library_t *library)
             return -4;
         }
     }
-    remove(backup);
-    if (pspl_storage_exists(path) && rename(path, backup) != 0) {
-        remove(temporary);
-        return -5;
+    if (pspl_storage_exists(path)) {
+        if ((pspl_storage_exists(backup) && remove(backup) != 0) || rename(path, backup) != 0) {
+            remove(temporary);
+            return -5;
+        }
     }
     if (rename(temporary, path) != 0) {
         if (pspl_storage_exists(backup)) rename(backup, path);
@@ -233,9 +235,10 @@ static int parse_unsigned(const char *text, uint32_t *value)
 {
     char *end;
     unsigned long parsed;
-    if (text == NULL || value == NULL || *text == '\0') return -1;
+    if (text == NULL || value == NULL || *text < '0' || *text > '9') return -1;
+    errno = 0;
     parsed = strtoul(text, &end, 10);
-    if (*end != '\0' || parsed > 0xFFFFFFFFUL) return -1;
+    if (errno == ERANGE || *end != '\0' || parsed > 0xFFFFFFFFUL) return -1;
     *value = (uint32_t)parsed;
     return 0;
 }
@@ -245,8 +248,9 @@ static int parse_checksum(const char *text, uint32_t *value)
     char *end;
     unsigned long parsed;
     if (text == NULL || value == NULL || strncmp(text, "CHECKSUM ", 9) != 0) return -1;
+    errno = 0;
     parsed = strtoul(text + 9, &end, 16);
-    if (end == text + 9 || *end != '\0' || parsed > 0xFFFFFFFFUL) return -1;
+    if (errno == ERANGE || end == text + 9 || *end != '\0' || parsed > 0xFFFFFFFFUL) return -1;
     *value = (uint32_t)parsed;
     return 0;
 }

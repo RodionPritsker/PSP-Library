@@ -61,12 +61,14 @@ static void placeholder(const char *label, float x, float y, float width, float 
         draw_compact_placeholder_icon(x, y, width, height);
         return;
     }
-    pspl_gfx_gradient_rect(x, y, width, height,
-                           theme->accent, theme->background);
+    pspl_gfx_fill_rect(x, y, width, height, theme->surface_secondary);
     pspl_gfx_rect(x, y, width, height, theme->border, 1.0f);
-    if (label != NULL)
-        pspl_text_draw_centered(x, y + height * 0.44f, width, label, width < 40.0f ? 1 : 2,
-                                theme->primary_text);
+    pspl_gfx_fill_rect(x + 1, y + 1, width - 2, 3, theme->accent);
+    if (label != NULL) {
+        int scale = pspl_text_width(label, 2) + 6U > width ? 1 : 2;
+        pspl_text_draw_centered(x, y + (height - pspl_text_line_height(scale)) / 2,
+                                width, label, scale, theme->primary_text);
+    }
 }
 
 static void resolve_path(const char *path, char output[PSPL_IMAGE_PATH_LEN])
@@ -82,11 +84,12 @@ static void resolve_path(const char *path, char output[PSPL_IMAGE_PATH_LEN])
 
 static int load_png(const char *path, pspl_image_entry_t *entry)
 {
-    FILE *file = NULL;
+    /* libpng may longjmp after either allocation. Keep cleanup pointers valid. */
+    FILE *volatile file = NULL;
     png_structp png = NULL;
     png_infop info = NULL;
-    unsigned char *row = NULL;
-    unsigned char *pixels = NULL;
+    unsigned char *volatile row = NULL;
+    unsigned char *volatile pixels = NULL;
     png_uint_32 source_width;
     png_uint_32 source_height;
     int color_type;
@@ -110,18 +113,19 @@ static int load_png(const char *path, pspl_image_entry_t *entry)
     png_read_info(png, info);
     png_get_IHDR(png, info, &source_width, &source_height, &bit_depth,
                  &color_type, NULL, NULL, NULL);
-    if (source_width == 0 || source_height == 0 || source_width > 2048 || source_height > 2048)
+    if (source_width == 0 || source_height == 0 || source_width > 2048 || source_height > 2048 ||
+        png_get_interlace_type(png, info) != PNG_INTERLACE_NONE)
         goto fail;
     if (bit_depth == 16) png_set_strip_16(png);
     if (color_type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png);
     if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) png_set_expand_gray_1_2_4_to_8(png);
     if (png_get_valid(png, info, PNG_INFO_tRNS)) png_set_tRNS_to_alpha(png);
-    if (color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY ||
-        color_type == PNG_COLOR_TYPE_PALETTE) png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
+    else if (!(color_type & PNG_COLOR_MASK_ALPHA)) png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
     if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA)
         png_set_gray_to_rgb(png);
     png_read_update_info(png, info);
     rowbytes = (int)png_get_rowbytes(png, info);
+    if (rowbytes != (int)source_width * 4) goto fail;
     width = (int)source_width;
     height = (int)source_height;
     target_width = width;
@@ -148,7 +152,7 @@ static int load_png(const char *path, pspl_image_entry_t *entry)
         int target_y = y * target_height / height;
         int x;
         png_read_row(png, row, NULL);
-        if (y * target_height / height != target_y) continue;
+        if (y > 0 && (y - 1) * target_height / height == target_y) continue;
         for (x = 0; x < target_width; ++x) {
             int source_x = x * width / target_width;
             unsigned char *destination = pixels + ((size_t)target_y * texture_width + x) * 4U;

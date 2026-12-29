@@ -175,8 +175,9 @@ static int close_active(pspl_library_t *library, uint32_t ended_at)
     if (ended_at < library->active_started_at) ended_at = library->active_started_at;
     duration = ended_at - library->active_started_at;
     if (reserve_sessions(library, library->session_count + 1) != 0) return -5;
-    game->total_seconds += duration;
-    game->session_count++;
+    if (duration > UINT32_MAX - game->total_seconds) game->total_seconds = UINT32_MAX;
+    else game->total_seconds += duration;
+    if (game->session_count < UINT32_MAX) game->session_count++;
     session = &library->sessions[library->session_count++];
     copy_string(session->game_id, sizeof(session->game_id), game->id);
     session->started_at = library->active_started_at;

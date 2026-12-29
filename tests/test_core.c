@@ -6,6 +6,7 @@
 #include "psplibrary/theme.h"
 #include "psplibrary/theme_config.h"
 #include "psplibrary/text_layout.h"
+#include "../src/core/statistics.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -160,6 +161,28 @@ static void test_navigation(void)
     pspl_library_free(&library);
 }
 
+static void test_adjacent_filters(void)
+{
+    pspl_library_t library;
+    pspl_navigation_t nav;
+    size_t indices[5], count = 0;
+    pspl_demo_populate(&library, 1700000000U);
+    pspl_navigation_init(&nav);
+    assert(pspl_navigation_refresh(&nav, &library, indices, 5, &count) == 0);
+    assert(pspl_navigation_change_filter(&nav, -1, &library, indices, 5, count, &count) == 0);
+    assert(nav.filter == PSPL_PLATFORM_OTHER && count == 0);
+    assert(pspl_navigation_change_filter(&nav, 1, &library, indices, 5, count, &count) == 0);
+    assert(nav.filter == PSPL_PLATFORM_ALL && count == 5);
+    assert(pspl_navigation_change_filter(&nav, 1, &library, indices, 5, count, &count) == 0);
+    pspl_navigation_move(&nav, &library, indices, count, PSPL_NAV_RIGHT);
+    assert(nav.selected == 1 && count == 2);
+    assert(pspl_navigation_change_filter(&nav, 1, &library, indices, 5, count, &count) == 0);
+    assert(nav.filter == PSPL_PLATFORM_PS1 && count == 1);
+    assert(pspl_navigation_change_filter(&nav, -1, &library, indices, 5, count, &count) == 0);
+    assert(nav.filter == PSPL_PLATFORM_PSP && nav.selected == 1);
+    pspl_library_free(&library);
+}
+
 static size_t move_index(int grid, size_t current, size_t count, unsigned int direction)
 {
     pspl_navigation_t navigation;
@@ -287,6 +310,52 @@ static void test_events(void)
     assert(library.games[0].total_seconds == 170 && library.games[1].total_seconds == 40);
     assert(library.games[0].session_count == 3 && library.games[1].session_count == 1);
     assert(library.session_count == 4);
+    library.games[0].total_seconds = UINT32_MAX - 1;
+    library.games[0].session_count = UINT32_MAX;
+    event.game_id = library.games[0].id;
+    event.type = PSPL_EVENT_GAME_STARTED;
+    assert(pspl_library_handle_event(&library, &event) == 0);
+    event.timestamp += 45;
+    event.type = PSPL_EVENT_GAME_STOPPED;
+    assert(pspl_library_handle_event(&library, &event) == 0);
+    assert(library.games[0].total_seconds == UINT32_MAX);
+    assert(library.games[0].session_count == UINT32_MAX);
+    pspl_library_free(&library);
+}
+
+static void test_statistics(void)
+{
+    pspl_library_t library;
+    pspl_summary_t summary;
+    const pspl_session_t *rows[PSPL_HISTORY_ROWS];
+    pspl_game_t game;
+    size_t i;
+    pspl_demo_populate(&library, 1700000000U);
+    pspl_summarize(&library, PSPL_PLATFORM_ALL, &summary);
+    assert(summary.games == 5 && summary.sessions == 15 && summary.seconds == 51U * 3600U);
+    assert(summary.top[0] == &library.games[0] && summary.top[4] == &library.games[3]);
+    pspl_summarize(&library, PSPL_PLATFORM_PSP, &summary);
+    assert(summary.games == 2 && summary.sessions == 6 && summary.seconds == 33U * 3600U);
+    assert(summary.top[1] == &library.games[1] && summary.top[2] == NULL);
+    pspl_summarize(&library, PSPL_PLATFORM_GB, &summary);
+    assert(!summary.games && !summary.sessions && !summary.seconds && !summary.top[0]);
+    for (i = 0; i < 2; ++i) {
+        pspl_event_t event = { PSPL_EVENT_GAME_STARTED, library.games[0].id, 1700000000U + (uint32_t)i * 60U };
+        assert(pspl_library_handle_event(&library, &event) == 0);
+        event.timestamp += 45;
+        event.type = PSPL_EVENT_GAME_STOPPED;
+        assert(pspl_library_handle_event(&library, &event) == 0);
+    }
+    assert(pspl_history(&library, library.games[0].id, 0, rows) == 5);
+    assert(rows[0]->started_at == 1700000060U && rows[1]->duration_seconds == 45);
+    assert(rows[3] == &library.sessions[1]);
+    assert(pspl_history(&library, library.games[0].id, 4, rows) == 5 && rows[0] == library.sessions);
+    make_game(&game, PSPL_PLATFORM_PSP, "A", "A");
+    game.total_seconds = game.session_count = UINT32_MAX;
+    assert(pspl_library_add_game(&library, &game) == 0);
+    pspl_summarize(&library, PSPL_PLATFORM_ALL, &summary);
+    assert(summary.seconds > UINT32_MAX && summary.sessions > UINT32_MAX);
+    assert(summary.top[0] == &library.games[5] && summary.top[4] == &library.games[4]);
     pspl_library_free(&library);
 }
 
@@ -855,6 +924,8 @@ int main(void)
 {
     test_ids_and_sorting();
     test_navigation();
+    test_adjacent_filters();
+    test_statistics();
     test_page_navigation();
     test_navigation_repeat();
     test_events();

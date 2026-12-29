@@ -103,7 +103,10 @@ int pspl_text_init(void)
         fread(&g_font.glyph_count, sizeof(g_font.glyph_count), 1, file) != 1 ||
         g_font.atlas_width == 0 || g_font.atlas_height == 0 ||
         g_font.glyph_count == 0 || g_font.glyph_count > 4096U ||
-        g_font.atlas_width > 2048U || g_font.atlas_height > 2048U ||
+        g_font.atlas_width > 512U || g_font.atlas_height > 512U ||
+        (g_font.atlas_width & (g_font.atlas_width - 1U)) != 0 ||
+        (g_font.atlas_height & (g_font.atlas_height - 1U)) != 0 ||
+        !valid_float(g_font.base_size) ||
         g_font.base_size <= 0.0f || !valid_float(g_font.line_height) ||
         !valid_float(g_font.ascender) || g_font.line_height <= 0.0f) {
         fclose(file);
@@ -228,7 +231,8 @@ float pspl_text_line_height(int scale)
 static const pspl_font_glyph_t *font_glyph(uint32_t codepoint)
 {
     uint16_t index;
-    if (!g_font.loaded || codepoint >= PSPL_FONT_MAX_CODEPOINT) return NULL;
+    if (!g_font.loaded) return NULL;
+    if (codepoint >= PSPL_FONT_MAX_CODEPOINT) codepoint = '?';
     index = g_font.lookup[codepoint];
     if (index == 0U) index = g_font.lookup[(unsigned int)'?'];
     if (index == 0U || (uint32_t)(index - 1U) >= g_font.glyph_count) return NULL;
@@ -342,7 +346,7 @@ static void draw_clipped_range(float x, float y, float width, const char *text,
         index = next;
     }
     draw_range(x, y, text, start, index, scale, color);
-    draw_ellipsis(x + available, y, scale, color);
+    draw_ellipsis(x + range_width(text, start, index, scale), y, scale, color);
 }
 
 void pspl_text_draw(float x, float y, const char *text, int scale, uint32_t color)
@@ -423,8 +427,8 @@ void pspl_text_draw_wrapped(float x, float y, float width, const char *text,
             draw_clipped_range(x, y + line * pspl_text_line_height(scale), width,
                                text, line_start, end, scale, color, 1);
         else
-            draw_range(x, y + line * pspl_text_line_height(scale), text,
-                       line_start, end, scale, color);
+            draw_clipped_range(x, y + line * pspl_text_line_height(scale), width,
+                               text, line_start, end, scale, color, 0);
         start = next_start;
     }
 }
