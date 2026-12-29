@@ -1,8 +1,8 @@
-# PSP Library v0.5
+# PSP Library v0.9
 
-PSP Library is an offline game-activity diary for PSP and PPSSPP. It stores game metadata and sessions locally; it does not launch games, hook a system PRX, download covers, or provide online features.
+PSP Library is an offline game-activity diary. The Street build includes an experimental background PRX for PSP games and PS1 via POPS on PSP Street E1000 with 6.60 PRO-C + Infinity 2. The library imports sessions locally when opened. PPSSPP can run the app and a separate recorder test with simulated launch information. The actual CFW plugin still needs hardware validation.
 
-The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. v0.5 adds a Statistics screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
+The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
 ## Project structure
 
@@ -25,11 +25,14 @@ src/psp/
   text.c             Offline SDF/T8 atlas renderer with CLUT and fallback
   image.c            Streaming PNG decode, resize, cache, and fallback
   ui.c               Grid, list, details, input repeat, and navigation
-src/tracker/         Existing PSP identity/session adapter
+  inbox.c            Read, validate, commit and acknowledge queued sessions
+src/tracker/         PSP identity, SFO/PBP parsing, checkpoints and import
+plugin/              GAME and POPS kernel PRX, install guide and config examples
 assets/fonts/        Generated Noto Sans SDF/T8 atlas and license notices
 covers/              Original test covers used by the demo fixtures
 tools/               Build-time atlas generator
 tests/               Host-side core/storage/tracker tests
+tests/capture/       Test-only user-mode recorder with synthetic media
 scripts/             PPSSPP ZIP packaging and Windows emulator checks
 ```
 
@@ -38,13 +41,17 @@ scripts/             PPSSPP ZIP packaging and Windows emulator checks
 The reproducible PSP build uses the official PSPDEV toolchain:
 
 ```sh
-mkdir build
+make -C plugin all
+mkdir -p build/capture
 cd build
 psp-cmake ..
 make -j2
+cd capture
+psp-cmake ../../tests/capture
+make -j2
 ```
 
-This creates `build/EBOOT.PBP`. The root `Makefile` is also available for a direct PSPSDK build. The PSP target links the GU, PNG, and zlib libraries supplied by PSPDEV.
+This creates `plugin/pspltracker.prx`, `build/EBOOT.PBP` and a test-only `build/capture/EBOOT.PBP`. The root `Makefile` is also available for a direct PSPSDK build. The PSP target links the GU, PNG, and zlib libraries supplied by PSPDEV.
 
 ### Font atlas generation
 
@@ -58,9 +65,23 @@ powershell -ExecutionPolicy Bypass -File .\tools\build_font_atlas.ps1 `
 
 The generator emits a grayscale SDF as an 8-bit T8 texture plus a compact lookup/metrics file. Runtime drawing uses the PSP GU T8 path and a 256-entry CLUT; it performs no per-glyph heap allocation. If either resource is missing, the UI remains safe and uses an outline fallback.
 
-The GitHub Actions workflow runs host tests first, then builds the EBOOT in `pspdev/pspdev:latest`, packages the EBOOT, font atlas, cover resources, and the 100-game test-mode flag example, and uploads both artifacts.
+GitHub Actions runs the host tests, builds all three binaries in `pspdev/pspdev:latest`, checks for unresolved PRX symbols and packages the app with its fonts, covers and test-mode flag example. The recorder test binary stays outside the installation ZIPs.
 
 ## Installation and data
+
+### PSP Street
+
+Use **psp-library-street-6.60.zip**. See [the Russian installation and rollback guide](plugin/INSTALL-RU.txt). Back up `seplugins` and `PSP/SAVEDATA/PSPLIBRARY` before merging both folders from the ZIP into the root of the memory stick. Add `ms0:/seplugins/pspltracker.prx 1` once per file in `seplugins/GAME.TXT` (PSP), then `seplugins/POPS.TXT` (PS1). Use the supplied examples only if the corresponding lists are absent. Leave VSH untouched. Reboot after changing the lists. To disable, set the trailing 1 to 0 for this plugin and reboot.
+
+Play a supported game for a minute, return to XMB and open PSP Library. **Triangle → TRACKER** shows the import result. FOUND checks only the file on the card. Confirm a new real session in MY LIBRARY. Remove `test100.flag` before this check.
+
+The plugin reads DISC_ID, TITLE and DISC_VERSION from PARAM.SFO on the mounted game disc or in a PBP, and caches ICON0.PNG in `PSP/SAVEDATA/PSPLIBRARY/icons`. A valid disc ID is required. The recorder initially waits about 12 seconds for discs or 3 seconds for PBPs. Short launches may be missed. Sampling gaps over three seconds, including long suspends, are excluded. Pauses inside a game still count. A journal in `inbox` alternates between two 512-byte CRC-protected records every 15 seconds after detection. A clean stop also tries to save the tail. Forced exits can lose the last interval, and storage failures may lose more.
+
+The app reads up to 128 journals per normal launch, ignores invalid records, and verifies the saved database before clearing imported files. Reopening after an interrupted import skips sessions with the same game, start and duration. Preserve the whole save directory if import fails. TEST 100 leaves the queue alone. Removing the original game leaves its history and cached image intact.
+
+### App only and PPSSPP
+
+Use **psp-library-ppsspp.zip**. [PPSSPP's plugin system](https://www.ppsspp.org/docs/reference/plugins/) cannot load traditional CFW plugins.
 
 For a full installation, merge the ZIP’s `PSP` directory into the memory stick root. Keep the existing SAVEDATA folder. The executable and its sibling `assets` and `covers` folders belong under PSPLIBRARY. The executable path is
 
@@ -82,7 +103,7 @@ ms0:/PSP/SAVEDATA/PSPLIBRARY/config.ini
 
 It contains the active theme in a readable format such as `version=1`, `theme=dark`, and `accent=amber`. The default is Dark Amber. Settings changes are previewed in memory and are written only after Apply; Cancel or Circle discards them. Missing, malformed, unknown, or unsupported configuration values safely return to Dark Amber.
 
-The normal five-game demo is stored separately as `demo.db` and is never saved over user data. If the user database is missing, the app starts in demo mode.
+The normal five-game demo is stored separately as `demo.db` and is never saved over user data. If there is no user database or importable session, the app starts in demo mode.
 
 ### 100-game UI test mode
 
@@ -124,11 +145,11 @@ The included `covers/` files are original project test artwork, pre-scaled to fi
 
 The two 512×272 RGBA framebuffers use 1,114,112 bytes of VRAM. A 16-bit depth buffer reserves 278,528 bytes. All three use separate byte ranges. The two GU command lists use 1 MiB each in RAM. The eight cover textures can use up to 1 MiB combined with power-of-two padding. The packaged T8 atlas is 262,144 bytes and its metadata is 138,780 bytes on disk. These figures describe resource sizes. Actual peak RAM usage on hardware has yet to be measured.
 
-Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. v0.5 applies the active palette live to GRID, LIST, GAME DETAILS, menus, settings, controls, and placeholders without reloading the font atlas or cover textures. LIST uses a compact geometric missing-cover icon so platform names are not clipped inside 23x23 thumbnails; GRID and GAME DETAILS retain their larger platform-labelled placeholders.
+Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. The app applies the active palette live to GRID, LIST, GAME DETAILS, menus, settings, controls, and placeholders without reloading the font atlas or cover textures. LIST uses a compact geometric missing-cover icon so platform names are not clipped inside 23x23 thumbnails; GRID and GAME DETAILS retain their larger platform-labelled placeholders.
 
 ## Compatibility
 
-The v0.5 changes preserve the following features.
+v0.9 preserves the following features.
 
 - PSPLIB 2 and migration from legacy databases
 - dynamic game/session storage, CRC validation, and `.bak` recovery
@@ -136,7 +157,7 @@ The v0.5 changes preserve the following features.
 - the existing canonical PSP identity behavior
 - the independent PSPLIB theme configuration (it never changes `library.db`, `demo.db`, `test100.db`, or PSPLIB 2)
 
-The app remains an offline diary. Launching games, a real PRX tracker, achievements, online services, and richer analytics remain out of scope.
+Launching games, tracking individual ROMs inside emulators, achievements and online services remain out of scope.
 
 ## Tests and verification
 
@@ -157,7 +178,10 @@ Run with a trusted package, a desktop session and PPSSPP for Windows (tested wit
 
 ```powershell
 python -m pip install websocket-client Pillow
-python scripts/test_ppsspp.py D:/PPSSPP release/v0.5/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_ppsspp.py D:/PPSSPP release/v0.9/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_tracker.py D:/PPSSPP release/v0.9/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
 ```
+
+The second command runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.
 
 The checks cover the demo, filters, sorting, session history, statistics, theme previews and restart, failed saves, TEST 100, a synthetic user database, backup recovery, broken covers and cache eviction. Review captures for legibility and clipping. Validate VRAM behavior, input response and memory stick timing separately on a physical PSP before describing a build as hardware-validated.

@@ -35,7 +35,8 @@ static unsigned list_batch(void)
         memset(&entry, 0, sizeof(entry));
         status = sceIoDread(dir, &entry);
         if (status <= 0) break;
-        if (strlen(entry.d_name) != 12 ||
+        if (FIO_S_ISDIR(entry.d_stat.st_mode) || strlen(entry.d_name) != 12 ||
+            strspn(entry.d_name, "0123456789ABCDEFabcdef") != 8 ||
             (strcmp(entry.d_name + 8, ".run") && strcmp(entry.d_name + 8, ".RUN"))) continue;
         start = strtoul(entry.d_name, &end, 16);
         if (end != entry.d_name + 8 || !start) continue;
@@ -119,7 +120,7 @@ int import_inbox(pspl_library_t *lib)
     }
     for (i = 0; i < count; ++i) {
         int result;
-        snprintf(path, sizeof(path), QUEUE_DIR "/%s", batch[i].name);
+        snprintf(path, sizeof(path), QUEUE_DIR "/%.12s", batch[i].name);
         if (!read_record(path, batch[i].start, &r)) {
             ++tracker_state.skipped;
             batch[i].name[0] = 0;
@@ -140,7 +141,7 @@ int import_inbox(pspl_library_t *lib)
     /* Duplicate records can survive a reboot between commit and cleanup. */
     for (i = 0; i < count; ++i) {
         if (!batch[i].name[0]) continue;
-        snprintf(path, sizeof(path), QUEUE_DIR "/%s", batch[i].name);
+        snprintf(path, sizeof(path), QUEUE_DIR "/%.12s", batch[i].name);
         if (remove(path) != 0) tracker_state.pending++;
     }
     return loaded || added;

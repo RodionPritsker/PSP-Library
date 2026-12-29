@@ -68,7 +68,7 @@ def capture(hwnd):
 
 
 @contextmanager
-def launch(root, output, label):
+def launch(root, output, label, title="PSP Library"):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -142,7 +142,7 @@ Enable = False
             return frame.tobytes()
 
         game = command("game.status")
-        assert game["game"]["title"] == "PSP Library" and not game["paused"]
+        assert game["game"]["title"] == title and not game["paused"]
         yield shot, press, command
     finally:
         if ws:

@@ -18,6 +18,9 @@ static void test_media(void)
     assert(launch_platform(0x300, 0x143, NULL) == PSPL_PLATFORM_PS1);
     assert(launch_platform(0x200, 0x144, NULL) == PSPL_PLATFORM_PS1);
     assert(launch_platform(0x200, 0x121, NULL) == 0);
+    assert(launch_platform(0x200, 0x141, "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN") == PSPL_PLATFORM_PSP);
+    assert(launch_platform(0x200, 0x141, "ms0:/PSP/GAME/TEST/EBOOT.PBP") == PSPL_PLATFORM_PSP);
+    assert(launch_platform(0x200, 0x141, NULL) == 0);
     assert(!normalize_disc_id("../../bad", r.disc_id));
     assert(!normalize_disc_id("ULUS-00000", r.disc_id));
     assert(normalize_disc_id("ulus10509", r.disc_id));
@@ -82,6 +85,8 @@ void test_tracker_import(void)
     r->checksum = record_checksum(r);
     assert(import_record(&lib, r) == 1);
     assert(lib.games[0].first_started_at == 80 && lib.games[0].last_started_at == 100);
+    assert(lib.sessions[0].started_at == 80 && lib.sessions[1].started_at == 100);
+    assert(import_record(&lib, r) == 0);
     assert(lib.games[0].session_count == 2 && !strcmp(lib.games[0].cover_path, "covers/custom.png"));
     r->platform = PSPL_PLATFORM_PS1;
     r->checksum = record_checksum(r);

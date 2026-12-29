@@ -48,7 +48,7 @@ void record_icon_path(const tracker_record *r, char path[PSPL_COVER_PATH_LEN])
              r->platform == PSPL_PLATFORM_PS1 ? "PS1" : "PSP", r->disc_id);
 }
 
-/* Wake every second. Never charge time spent suspended, or a wall-clock jump.
+/* Ignore long gaps between samples, including suspend and wall-clock jumps.
  * PSPLIB 2 stores elapsed play as end minus start, so the end excludes gaps. */
 void record_sample(tracker_record *r, uint32_t *last, uint32_t now)
 {

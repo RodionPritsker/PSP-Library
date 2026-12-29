@@ -27,7 +27,8 @@ int module_start(SceSize size, void *arg)
     source.platform = launch_platform(key, api, path);
     if (!source.platform) return 1;
     source.disc = source.platform == PSPL_PLATFORM_PSP &&
-                  api != 0x141 && api != 0x116 && api != 0x118;
+                  ((path && !strncmp(path, "disc0:/", 7)) ||
+                   (api != 0x141 && api != 0x116 && api != 0x118));
     if (source.disc) path = "disc0:/PSP_GAME";
     else if (!path || strncmp(path, "ms0:/", 5) != 0 ||
              strstr(path, "/PSPLIBRARY/") || strlen(path) >= sizeof(source.path)) return 1;

@@ -96,7 +96,7 @@ int import_record(pspl_library_t *lib, const tracker_record *r)
     pspl_platform_t platform;
     char key[PSPL_CONTENT_KEY_LEN], id[PSPL_ID_LEN], icon[PSPL_COVER_PATH_LEN];
     pspl_event_t event;
-    size_t i;
+    size_t i, insert = lib->session_count;
     uint32_t first = 0, last = 0;
     if (!record_valid(r) || lib->active_game_id[0]) return -1;
     platform = (pspl_platform_t)r->platform;
@@ -106,8 +106,9 @@ int import_record(pspl_library_t *lib, const tracker_record *r)
     if (game) {
         for (i = lib->session_count; i; --i) {
             const pspl_session_t *s = &lib->sessions[i - 1];
-            if (s->started_at == r->start && !strcmp(s->game_id, id))
-                return s->duration_seconds == r->seconds ? 0 : -1;
+            if (s->started_at < r->start || strcmp(s->game_id, id)) continue;
+            if (s->started_at == r->start) return s->duration_seconds == r->seconds ? 0 : -1;
+            insert = i - 1;
         }
         first = game->first_started_at;
         last = game->last_started_at;
@@ -129,6 +130,14 @@ int import_record(pspl_library_t *lib, const tracker_record *r)
     event.type = PSPL_EVENT_GAME_STARTED;
     if (pspl_library_handle_event(lib, &event) ||
         pspl_psp_tracker_stop(&tracker, r->start + r->seconds)) return -1;
+    /* A delayed journal can predate an already imported session. History
+     * reads this array backwards, so keep each game's records in time order. */
+    if (insert < lib->session_count - 1) {
+        pspl_session_t added = lib->sessions[lib->session_count - 1];
+        memmove(&lib->sessions[insert + 1], &lib->sessions[insert],
+                (lib->session_count - 1 - insert) * sizeof(added));
+        lib->sessions[insert] = added;
+    }
     game = pspl_library_find_game(lib, id);
     if (first && r->start < first) game->first_started_at = r->start;
     if (last > r->start) game->last_started_at = last;

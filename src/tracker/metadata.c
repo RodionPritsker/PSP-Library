@@ -10,7 +10,7 @@ int launch_platform(int key, int api, const char *path)
     if (api == 0x144 || api == 0x155) return PSPL_PLATFORM_PS1;
     if ((api >= 0x110 && api <= 0x116) || api == 0x118 || api == 0x120 ||
         (api >= 0x123 && api <= 0x126) || api == 0x160) return PSPL_PLATFORM_PSP;
-    if (api == 0x141 && path && !strncmp(path, "ms0:/", 5))
+    if (api == 0x141 && path && (!strncmp(path, "ms0:/", 5) || !strncmp(path, "disc0:/", 7)))
         return PSPL_PLATFORM_PSP; /* SFO must also identify a retail game. */
     return 0;
 }
