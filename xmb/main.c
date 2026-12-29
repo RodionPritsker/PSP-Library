@@ -28,13 +28,15 @@
 #include "pspdefs.h"
 #include "menu.h"
 
-PSP_MODULE_INFO("PSPLibraryXMB", 0x0807, 1, 21);
+PSP_MODULE_INFO("PSPLibraryXMB", 0x0807, 1, 3);
 
 extern int sctrlKernelLoadExecVSHMs2(const char *, struct SceKernelLoadExecVSHParam *);
 extern void ClearCaches(void);
 extern void execute_action_stub(void), paf_get_text_stub(void);
 static STMOD_HANDLER previous;
 #include "launcher.h"
+#include "texture.h"
+extern void texture_stub(void), open_gim_stub(void);
 
 /* GCLite 1.5, utils.c and categories_lite.h */
 #define MAKE_CALL(a, f) _sw(0x0C000000 | (((u32)(f) >> 2)  & 0x03ffffff), a);
@@ -74,6 +76,29 @@ static int usable(const SceModule2 *m, u32 offset)
     return _lw(m->text_addr + offset) != 0;
 }
 
+/* PSP 6.60 export names from PSPLibDoc. Skip unrecognised or already
+   redirected entries; the theme's original grid remains available. */
+static int icon_export(SceModule2 *m, u32 addr)
+{
+    if (!addr || addr < m->text_addr || (addr & 3) ||
+        addr - m->text_addr >= m->text_size || !usable(m, addr - m->text_addr))
+        return 0;
+    return (_lw(addr) & 0xffff8000u) == 0x27bd8000u;
+}
+
+static void install_icon(SceModule2 *m)
+{
+    u32 gim, tex;
+    if (!use_grid) return;
+    gim = sctrlHENFindFunction(m->modname,"scePaf",0x777e5ac9);
+    tex = sctrlHENFindFunction(m->modname,"scePaf",0x23a245c3);
+    if (!icon_export(m,gim)) return;
+    build_icons();
+    open_gim = redir2stub(gim,open_gim_stub,decode);
+    if (tex != gim && icon_export(m,tex))
+        get_texture = redir2stub(tex,texture_stub,texture);
+}
+
 static int on_start(SceModule2 *m)
 {
     u32 base = m->text_addr;
@@ -88,6 +113,7 @@ static int on_start(SceModule2 *m)
     int result = previous ? previous(m) : 0;
     if (!lookup && same(m->modname, "scePaf_Module") && usable(m, PAF_TEXT)) {
         lookup = redir2stub(base + PAF_TEXT, paf_get_text_stub, title);
+        install_icon(m);
         ClearCaches();
     } else if (stock && lookup && usable(m, VSH_EXECUTE) &&
                game_route(base + VSH_ADD, U_EXTRACT_CALL(site), (u32)previous)) {
@@ -107,6 +133,9 @@ int module_start(SceSize size, void *arg)
     (void)size;
     (void)arg;
     if (!supported(sceKernelDevkitVersion(), kuKernelGetModel())) return 1;
+    SceIoStat st;
+    use_grid = sceIoGetstat(FOLDER_FLAG,&st) < 0 &&
+        sceIoGetstat("ms0:/seplugins/psplxmb-theme.flag",&st) < 0 && installed() != NULL;
     previous = sctrlHENSetStartModuleHandler(on_start);
     return 0;
 }

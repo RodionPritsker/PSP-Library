@@ -21,3 +21,5 @@
 
 CREATE_STUB execute_action_stub
 CREATE_STUB paf_get_text_stub
+CREATE_STUB texture_stub
+CREATE_STUB open_gim_stub

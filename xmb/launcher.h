@@ -17,8 +17,8 @@ static int game_route(u32 native, u32 target, u32 handler)
 }
 
 #define FOLDER_FLAG "ms0:/seplugins/psplxmb-folder.flag"
-static MenuItem entry;
-static int ms_id, added;
+static MenuItem entry, clean_entry;
+static int added;
 static void *last_context;
 static int (*add)(void *, int, MenuItem *);
 static int (*execute)(int, int);
@@ -50,7 +50,7 @@ static int add_library(void *ctx, int column, MenuItem *item)
                 entry.glow[i] = keys[2][i];
             }
         }
-        ms_id = item->id;
+        clean_entry = entry;
         last_context = ctx;
         added = 1;
         if (add(ctx, column, &entry) < 0) added = 0;
@@ -66,8 +66,11 @@ static const unsigned short *title(void *ctx, const char *name)
 
 static MenuItem *restore(u32 arg, int column, MenuItem *item)
 {
-    if (item && item->id == LIBRARY_ID && is_library(item->action, item->arg)) {
-        item->id = ms_id;
+    /* This row has its own identity. Reusing the storage ID makes VSH
+       attach a free-space subtitle after returning from a submenu. */
+    if (added && item && is_library(item->action, item->arg) &&
+        (item->id == LIBRARY_ID || same(item->text, LIBRARY_TEXT))) {
+        *item = clean_entry;
         return item;
     }
     return backup(arg, column, item);

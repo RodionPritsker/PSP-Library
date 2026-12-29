@@ -17,3 +17,7 @@ launcher.h contains the shared callbacks. Compatibility was reviewed
 against XMB Item Hider v1.8 by wad11656 and contributors
 https://github.com/wad11656/XMB-Item-Hider-PSP/tree/v1.8
 No third-party PRX, theme files or user configurations are included.
+Version 1.3 adds original, procedurally generated GIM layers in icon.h,
+a texture adapter and separate non-storage row restoration.
+The public 6.60 PAF export identifiers and names are documented by
+PSPDev PSPLibDoc https://pspdev.github.io/psplibdoc/modules/paf.prx_scePaf.html

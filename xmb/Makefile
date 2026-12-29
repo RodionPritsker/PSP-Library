@@ -10,3 +10,5 @@ USE_USER_LIBS = 1
 PSP_FW_VERSION = 660
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+
+main.o: launcher.h menu.h icon.h texture.h pspdefs.h

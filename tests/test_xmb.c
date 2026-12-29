@@ -22,6 +22,54 @@ static int sctrlKernelLoadExecVSHMs2(const char *file, struct SceKernelLoadExecV
     return 0;
 }
 #include "../xmb/launcher.h"
+static int tid = 9;
+static int sceKernelGetThreadId(void) { return tid; }
+#include "../xmb/texture.h"
+
+/* Stand-in named loader with a nested texture and a second PSP thread. */
+static unsigned char ordinary[128] = { 'M','I','G','.' };
+static void *last_data;
+static unsigned last_size;
+static int sink(void *image, void *data, unsigned len)
+{
+    assert(!image);
+    last_data = data;
+    last_size = len;
+    return 17;
+}
+static void *request(void **out,void *view,const char *name)
+{
+    assert(!out && !view);
+    if (same(name,"ET")) {
+        texture(NULL,NULL,"BI");
+        assert(last_data == ordinary);
+        tid = 11;
+        decode(NULL,ordinary,sizeof(ordinary));
+        assert(last_data == ordinary);
+        tid = 9;
+    }
+    assert(decode(NULL,ordinary,sizeof(ordinary)) == 17);
+    return last_data;
+}
+static void test_icons(void)
+{
+    static const char *names[] = {"ET","FC","FL"};
+    get_texture = request;
+    open_gim = sink;
+    use_grid = 1;
+    build_icons();
+    for (int i=0;i<PLANES;++i) {
+        uint32_t *p = icons[i].data;
+        assert(p[0]==0x2e47494d && p[5]+16==icons[i].bytes);
+        assert(p[13]+48+1104==icons[i].bytes);
+        assert(texture(NULL,NULL,names[i])==p && last_size==icons[i].bytes);
+        assert(!texture_thread && texture_layer == -1);
+    }
+    assert(texture(NULL,NULL,"ET2")==ordinary && texture(NULL,NULL,"EK")==ordinary);
+    assert(decode(NULL,NULL,0)==17 && !last_data);
+    use_grid=0;
+    assert(texture(NULL,NULL,"ET")==ordinary);
+}
 
 static MenuItem items[4];
 static int n, hidden, columns[4];
@@ -92,6 +140,7 @@ int main(void)
         assert(!memcmp(&items[1],&ms,sizeof(ms)));
         assert(add_library(&context[hidden],5,&ms) == 2 && n == 3 && items[2].id == 10);
     }
+    test_icons();
     const unsigned short *label = title(NULL,items[0].text);
     for (unsigned i=0; i<=strlen(want); i++) assert(label[i] == (unsigned short)want[i]);
     assert(!title(NULL,ms.text));
@@ -100,9 +149,24 @@ int main(void)
     normal = 0;
     assert(!open_library(items[0].action,items[0].arg) && loads == 2);
     assert(open_library(ms.action,ms.arg) == 123);
-    assert(restore(0,5,&items[0])->id == ms.id && restore(0,5,&ms) == &ms);
+    /* The menu can recycle a row when closing Saved Data or the game list.
+       Exercise the same shortcut repeatedly, including stale device fields. */
+    MenuItem expected = items[0];
+    for (int pass = 0; pass < 128; ++pass) {
+        MenuItem *row = &items[0];
+        if (pass) {
+            row->id = ms.id;
+            row->device = ms.device;
+            row->subtitle = ms.subtitle;
+            row->memstick = 1;
+        }
+        assert(restore(0,2,row) == row);
+        assert(row->id == LIBRARY_ID && row->subtitle == 0 && row->device == UINT32_MAX);
+        assert(!memcmp(row,&expected,sizeof(expected)));
+        assert(restore(0,5,&ms) == &ms && !memcmp(&items[1],&ms,sizeof(ms)));
+    }
     direct = 0;
     assert(!open_library(15,LIBRARY_ACTION) && loads == 2);
-    puts("XMB grid/folder, device sentinel, columns 5/4/3/2, focus, re-add, launch, fallback and native action OK");
+    puts("XMB native GIM/notification isolation, 128 clean returns, columns 5/4/3/2, focus, re-add, launch, fallback and native action OK");
     return 0;
 }

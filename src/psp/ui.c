@@ -239,7 +239,7 @@ static void draw_main_menu(const ui_state_t *state)
     pspl_gfx_fill_rect(115, 24, 250, 2, COLOR_ACCENT);
     mark(BOOKS, 134, 39);
     pspl_text_draw(162, 35, TR("Menu", "Меню"), 2, COLOR_TEXT);
-    right_text(347, 41, "v1.2.1", 1, COLOR_MUTED);
+    right_text(347, 41, "v1.3", 1, COLOR_MUTED);
     for (i = 0; i < 4; ++i) {
         int selected = i == state->menu_selected;
         float y = 71 + i * 33;
@@ -267,7 +267,7 @@ static void draw_settings(const ui_state_t *state)
         accents[language == LANG_RU][state->preview_theme.accent]};
     size_t i;
     title_bar(TR("Settings", "Настройки"));
-    right_text(466, 9, "PSP Library   v1.2.1", 1, COLOR_MUTED);
+    right_text(466, 9, "PSP Library   v1.3", 1, COLOR_MUTED);
     for (i = 0; i < 5; ++i) {
         float y = 45 + i * 36 + (i >= 3 ? 15 : 0);
         int selected = i == state->settings_selected;
