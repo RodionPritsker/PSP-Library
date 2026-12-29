@@ -4,6 +4,7 @@ project(psplibrary C)
 
 add_executable(${PROJECT_NAME}
     src/psp/main.c
+    src/psp/inbox.c
     src/psp/ui.c
     src/psp/gfx.c
     src/psp/text.c
@@ -17,6 +18,7 @@ add_executable(${PROJECT_NAME}
     src/core/theme_config.c
     src/core/text_layout.c
     src/tracker/psp_tracker.c
+    src/tracker/record.c
     src/tracker/psp_fs.c
 )
 
@@ -38,5 +40,5 @@ create_pbp_file(
     BACKGROUND_PATH NULL
     PREVIEW_PATH NULL
     TITLE "PSP Library"
-    VERSION 05.00
+    VERSION 09.00
 )

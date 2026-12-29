@@ -10,6 +10,7 @@
 #include "psplibrary/gfx.h"
 #include "psplibrary/text.h"
 #include "psplibrary/theme.h"
+#include "../tracker/record.h"
 
 #define PSPL_IMAGE_MAX_WIDTH 128
 #define PSPL_IMAGE_MAX_HEIGHT 176
@@ -285,6 +286,16 @@ static void image_draw_path_mode(pspl_image_cache_t *cache, const char *path,
     if (entry == NULL || entry->failed || entry->pixels == NULL) {
         placeholder(fallback_label, x, y, width, height, compact);
         return;
+    }
+    if (!strncmp(path, ICON_DIR "/", sizeof(ICON_DIR))) {
+        float sx = width / entry->image_width;
+        float sy = height / entry->image_height;
+        float scale = sx < sy ? sx : sy;
+        pspl_gfx_fill_rect(x, y, width, height, pspl_theme_current()->surface_secondary);
+        x += (width - scale * entry->image_width) * 0.5f;
+        y += (height - scale * entry->image_height) * 0.5f;
+        width = scale * entry->image_width;
+        height = scale * entry->image_height;
     }
     pspl_gfx_draw_texture(entry->pixels, entry->texture_width, entry->texture_height,
                           entry->image_width, entry->image_height,

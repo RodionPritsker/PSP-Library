@@ -126,6 +126,7 @@ int capture_run(const tracker_source *s, volatile int *stop)
     memset(&r, 0, sizeof(r));
     r.magic = RECORD_MAGIC;
     r.platform = s->platform;
+    if (!s->disc) memcpy(r.pbp_path, s->path, sizeof(r.pbp_path));
     r.start = last = now_seconds();
     if (!last) return -1;
     snprintf(queue, sizeof(queue), QUEUE_DIR "/%08X.run", (unsigned)r.start);

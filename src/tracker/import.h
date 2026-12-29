@@ -1,0 +1,18 @@
+#ifndef PSPL_IMPORT_H
+#define PSPL_IMPORT_H
+#include "record.h"
+
+typedef struct {
+    unsigned imported;
+    unsigned skipped;
+    unsigned pending;
+    int failed;
+    int backup;
+    int installed;
+} tracker_status;
+
+const tracker_record *newest_slot(const tracker_record slots[2], size_t bytes);
+int import_record(pspl_library_t *lib, const tracker_record *r);
+int import_inbox(pspl_library_t *lib);
+extern tracker_status tracker_state;
+#endif

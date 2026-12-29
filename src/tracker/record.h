@@ -19,7 +19,8 @@ typedef struct {
     char disc_id[12];
     char title[PSPL_TITLE_LEN];
     char version[PSPL_VERSION_LEN];
-    unsigned char reserved[384];
+    char pbp_path[256];
+    unsigned char reserved[128];
     uint32_t checksum;
 } tracker_record;
 typedef char record_is_one_sector[sizeof(tracker_record) == 512 ? 1 : -1];

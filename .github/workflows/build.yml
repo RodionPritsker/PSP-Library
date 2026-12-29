@@ -38,6 +38,7 @@ jobs:
               make -C plugin -j2 all
               test -s plugin/pspltracker.prx
               psp-nm -u plugin/pspltracker.elf
+              test -z "$(psp-nm -u plugin/pspltracker.elf)"
               psp-size plugin/pspltracker.elf
               cp plugin/pspltracker.prx build/
               cd build
@@ -67,7 +68,15 @@ jobs:
           unzip -l psp-library-ppsspp.zip | grep -F 'PSP/GAME/PSPLIBRARY/assets/fonts/pspl_noto_sans_sdf.meta'
           unzip -l psp-library-ppsspp.zip | grep -F 'PSP/GAME/PSPLIBRARY/assets/fonts/pspl_noto_sans_sdf.t8'
 
-      - name: Upload EBOOT and PPSSPP package
+      - name: Prepare PSP Street 6.60 PRO-C package
+        run: |
+          mkdir -p package/seplugins
+          cp build/pspltracker.prx plugin/*.TXT.example package/seplugins/
+          cp plugin/INSTALL-RU.txt plugin/GameDiary-LICENSE.txt package/
+          (cd package && zip -r ../psp-library-street-6.60.zip PSP seplugins INSTALL-RU.txt GameDiary-LICENSE.txt)
+          unzip -t psp-library-street-6.60.zip
+
+      - name: Upload app, Street package and separate emulator test
         uses: actions/upload-artifact@v4
         with:
           name: psp-library-v0.9
@@ -77,3 +86,4 @@ jobs:
             build/pspltracker.prx
             build/capture/EBOOT.PBP
             psp-library-ppsspp.zip
+            psp-library-street-6.60.zip

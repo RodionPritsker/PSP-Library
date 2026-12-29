@@ -1,5 +1,6 @@
 #include "psplibrary/ui.h"
 #include "../core/statistics.h"
+#include "../tracker/import.h"
 
 #include <pspctrl.h>
 #include <pspkernel.h>
@@ -42,6 +43,7 @@ typedef enum {
     UI_OVERLAY_MENU,
     UI_OVERLAY_SETTINGS,
     UI_OVERLAY_STATS,
+    UI_OVERLAY_TRACKER,
     UI_OVERLAY_SAVE_ERROR
 } ui_overlay_t;
 
@@ -133,7 +135,9 @@ static void draw_header(const ui_state_t *state, int demo_mode, size_t count,
     draw_pill(right, 7, width, platform, COLOR_ACCENT_SOFT);
     right -= 12 + ui_text_width(sorts[state->navigation.sort], 1);
     pspl_text_draw(right, 9, sorts[state->navigation.sort], 1, COLOR_ACCENT);
-    if (right > 169) pspl_text_draw(130, 9, "V0.5", 1, COLOR_MUTED);
+    if (tracker_state.failed || tracker_state.skipped)
+        pspl_text_draw(130, 9, "!", 1, COLOR_ACCENT);
+    else if (right > 169) pspl_text_draw(130, 9, "V0.9", 1, COLOR_MUTED);
 }
 
 static void draw_footer(void)
@@ -186,10 +190,10 @@ static void draw_footer(void)
 static void draw_main_menu(const ui_state_t *state)
 {
     const float panel_x = 112.0f;
-    const float panel_y = 46.0f;
+    const float panel_y = 30.0f;
     const float panel_width = 256.0f;
-    const float panel_height = 180.0f;
-    const char *items[3] = { "SETTINGS", "STATISTICS", "EXIT PSP LIBRARY" };
+    const float panel_height = 212.0f;
+    const char *items[4] = { "SETTINGS", "STATISTICS", "TRACKER", "EXIT PSP LIBRARY" };
     size_t i;
 
     /* A translucent black veil separates the compact menu without allocating a texture. */
@@ -197,7 +201,7 @@ static void draw_main_menu(const ui_state_t *state)
     pspl_gfx_fill_rect(panel_x, panel_y, panel_width, panel_height, COLOR_PANEL);
     pspl_gfx_rect(panel_x, panel_y, panel_width, panel_height, COLOR_SELECTED_BORDER, 2.0f);
     pspl_text_draw_centered(panel_x, panel_y + 12.0f, panel_width, "MAIN MENU", 2, COLOR_TEXT);
-    for (i = 0; i < 3U; ++i) {
+    for (i = 0; i < 4U; ++i) {
         float y = panel_y + 48.0f + (float)i * 32.0f;
         if (i == state->menu_selected)
             pspl_gfx_fill_rect(panel_x + 16.0f, y, panel_width - 32.0f, 26.0f,
@@ -205,7 +209,7 @@ static void draw_main_menu(const ui_state_t *state)
         pspl_text_draw_centered(panel_x + 16.0f, y + 5.0f, panel_width - 32.0f,
                                 items[i], 1, i == state->menu_selected ? COLOR_TEXT : COLOR_MUTED);
     }
-    pspl_text_draw_centered(panel_x, panel_y + 156.0f, panel_width,
+    pspl_text_draw_centered(panel_x, panel_y + 188.0f, panel_width,
                             "X SELECT   O CLOSE", 1, COLOR_ACCENT);
 }
 
@@ -352,6 +356,36 @@ static void draw_stat(float x, float y, float width, const char *label, const ch
     pspl_text_draw(x + 8, y + 3, label, 1, COLOR_MUTED);
     pspl_text_draw_clipped(x + 8, y + 18, width - 12, value,
                            ui_text_width(value, 2) <= width - 12 ? 2 : 1, COLOR_TEXT);
+}
+
+static void draw_tracker(int demo_mode)
+{
+    const tracker_status *t = &tracker_state;
+    char value[16];
+    const char *message = demo_mode == 2 ? "TEST 100 skips imports. Remove test100.flag to resume." :
+        t->failed ? "Import failed. Check free space and the database backup." :
+        t->skipped ? "Damaged files were left in the inbox." :
+        t->pending ? "Reopen the library to process the remaining files." :
+        t->backup ? "Loaded the backup copy of your library." :
+        t->imported ? "Saved new sessions to your library." :
+        "Play a game, then reopen the library to import its session.";
+    pspl_gfx_fill_rect(0, 0, 480, 34, COLOR_PANEL);
+    pspl_text_draw(12, 4, "TRACKER", 2, COLOR_TEXT);
+    pspl_text_draw(410, 9, "O BACK", 1, COLOR_ACCENT);
+    pspl_text_draw(14, 46, "LAST IMPORT", 1, COLOR_ACCENT);
+    snprintf(value, sizeof(value), "%u", t->imported);
+    draw_stat(12, 68, 148, "ADDED", value);
+    snprintf(value, sizeof(value), "%u", t->pending);
+    draw_stat(166, 68, 148, "PENDING", value);
+    snprintf(value, sizeof(value), "%u", t->skipped);
+    draw_stat(320, 68, 148, "DAMAGED", value);
+    pspl_text_draw_wrapped(14, 120, 450, message, 1, 2, COLOR_TEXT);
+    pspl_gfx_fill_rect(12, 163, 456, 1, COLOR_BORDER);
+    pspl_text_draw(14, 175, "PLUGIN FILE", 1, COLOR_MUTED);
+    pspl_text_draw(120, 175, demo_mode == 2 ? "NOT CHECKED" :
+                   t->installed ? "FOUND" : "NOT FOUND", 1, COLOR_TEXT);
+    pspl_text_draw(14, 199, "ms0:/seplugins/pspltracker.prx", 1, COLOR_ACCENT);
+    pspl_text_draw(14, 227, "Enable in GAME.TXT for PSP and POPS.TXT for PS1.", 1, COLOR_MUTED);
 }
 
 static void draw_statistics(const pspl_library_t *library, pspl_platform_t filter)
@@ -563,6 +597,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             pspl_gfx_clear(COLOR_BG);
             if (state.overlay == UI_OVERLAY_SETTINGS) draw_settings(&state);
             else if (state.overlay == UI_OVERLAY_STATS) draw_statistics(library, state.stats_filter);
+            else if (state.overlay == UI_OVERLAY_TRACKER) draw_tracker(demo_mode);
             else if (state.overlay == UI_OVERLAY_SAVE_ERROR) {
                 pspl_text_draw_centered(10, 106, 460, "SESSION NOT SAVED", 2, COLOR_TEXT);
                 pspl_text_draw_centered(10, 146, 460, "CHECK MEMORY STICK    O BACK", 1, COLOR_ACCENT);
@@ -622,7 +657,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             if ((direction & PSPL_NAV_UP) && state.menu_selected > 0) {
                 --state.menu_selected;
                 dirty = 1;
-            } else if ((direction & PSPL_NAV_DOWN) && state.menu_selected < 2) {
+            } else if ((direction & PSPL_NAV_DOWN) && state.menu_selected < 3) {
                 ++state.menu_selected;
                 dirty = 1;
             }
@@ -635,6 +670,8 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                 } else if (state.menu_selected == 1) {
                     state.stats_filter = state.navigation.filter;
                     state.overlay = UI_OVERLAY_STATS;
+                } else if (state.menu_selected == 2) {
+                    state.overlay = UI_OVERLAY_TRACKER;
                 } else break;
                 dirty = 1;
             }
@@ -674,7 +711,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                 }
                 dirty = 1;
             }
-        } else if (state.overlay == UI_OVERLAY_SAVE_ERROR) {
+        } else if (state.overlay == UI_OVERLAY_SAVE_ERROR || state.overlay == UI_OVERLAY_TRACKER) {
             /* Only dismiss buttons handled above are active. */
         } else if ((pressed & PSP_CTRL_SQUARE) && demo_mode && count) {
             pspl_game_t *game = &library->games[indices[state.navigation.selected]];

@@ -6,8 +6,9 @@
 #include "psplibrary/demo.h"
 #include "psplibrary/storage.h"
 #include "psplibrary/ui.h"
+#include "../tracker/import.h"
 
-PSP_MODULE_INFO("PSP Library", 0, 0, 5);
+PSP_MODULE_INFO("PSP Library", 0, 0, 9);
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
 
 static int exit_callback(int arg1, int arg2, void *common)
@@ -38,8 +39,6 @@ static int callback_setup(void)
 
 static pspl_library_t g_library;
 
-#define DATA_DIR "ms0:/PSP/SAVEDATA/PSPLIBRARY/"
-
 static int load_library(const char *path, const char *backup)
 {
     return pspl_storage_load(path, &g_library) == 0 || pspl_storage_load(backup, &g_library) == 0;
@@ -64,7 +63,7 @@ int main(void)
             pspl_demo_populate_large(&g_library, pspl_library_now());
             pspl_storage_save(path, &g_library);
         }
-    } else if (!load_library(path, DATA_DIR "library.db.bak")) {
+    } else if (!import_inbox(&g_library)) {
         path = DATA_DIR "demo.db";
         demo_mode = 1;
         if (!load_library(path, DATA_DIR "demo.db.bak")) {

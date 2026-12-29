@@ -932,6 +932,8 @@ static void test_font_atlas_assets(void)
     fclose(atlas);
 }
 
+void test_tracker_import(void);
+
 int main(void)
 {
     test_ids_and_sorting();
@@ -943,6 +945,7 @@ int main(void)
     test_events();
     test_storage();
     test_psp_tracker_adapter();
+    test_tracker_import();
     test_stress_scaling();
     test_large_demo_fixture();
     test_cover_assets_are_runtime_sized();
