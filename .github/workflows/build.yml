@@ -35,6 +35,12 @@ jobs:
             pspdev/pspdev:latest \
             sh -ec '
               mkdir -p build/capture
+              make -C xmb -j2 all
+              test -s xmb/psplxmb.prx
+              psp-nm -u xmb/psplxmb.elf
+              test -z "$(psp-nm -u xmb/psplxmb.elf)"
+              psp-size xmb/psplxmb.elf
+              cp xmb/psplxmb.prx build/
               make -C plugin -j2 all
               test -s plugin/pspltracker.prx
               psp-nm -u plugin/pspltracker.elf
@@ -71,18 +77,21 @@ jobs:
       - name: Prepare PSP Street 6.60 PRO-C package
         run: |
           mkdir -p package/seplugins
-          cp build/pspltracker.prx plugin/*.TXT.example package/seplugins/
+          mkdir -p package/XMB-source
+          cp xmb/*.c xmb/*.h xmb/*.S xmb/*.s xmb/*.txt xmb/Makefile xmb/exports.exp package/XMB-source/
+          cp build/psplxmb.prx build/pspltracker.prx plugin/*.TXT.example package/seplugins/
           cp plugin/INSTALL-RU.txt plugin/GameDiary-LICENSE.txt package/
-          (cd package && zip -r ../psp-library-street-6.60.zip PSP seplugins INSTALL-RU.txt GameDiary-LICENSE.txt)
+          (cd package && zip -r ../psp-library-street-6.60.zip PSP seplugins XMB-source INSTALL-RU.txt GameDiary-LICENSE.txt)
           unzip -t psp-library-street-6.60.zip
 
       - name: Upload app, Street package and separate emulator test
         uses: actions/upload-artifact@v4
         with:
-          name: psp-library-v0.9
+          name: psp-library-v1.0
           if-no-files-found: error
           path: |
             build/EBOOT.PBP
+            build/psplxmb.prx
             build/pspltracker.prx
             build/capture/EBOOT.PBP
             psp-library-ppsspp.zip

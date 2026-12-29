@@ -1,0 +1,14 @@
+PSP Library XMB add-on, 2026. GPL-3.0-or-later. See COPYING.txt.
+This directory is the complete, separately built source of psplxmb.prx.
+Build with PSPDEV using make -C xmb all. No Sony files are distributed.
+
+Adapted from Game Categories Lite by Bubbletune, Total_Noob and Codestation
+https://github.com/codestation/gclite/tree/9836dc771aafd38c249586ccc25e0f89d4b97efd
+Copyright (C) 2009-2011 Bubbletune, 2011 Total_Noob, 2011 Codestation.
+Changes in 2026: only the 6.60 menu extension, title and launch callbacks
+remain. No categorization, game listing, registry or sysconf changes.
+pspdefs.h, stub_macro.s, clearcache.S and exports.exp come from that
+revision. stubs.S is a subset of func_stubs.S. The other files adapt
+categories_lite.h, gcpatches.c, utils.c, main.c, vshitem.c, multims.c
+and imports.S to a single optional launcher. Whitespace was normalized.
+The add-on uses the PRO SystemCtrlForUser and KUBridge interfaces.
