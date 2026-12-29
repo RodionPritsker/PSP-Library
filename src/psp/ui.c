@@ -98,6 +98,8 @@ static void format_playtime(uint64_t seconds, char output[24])
     else if (seconds < 3600)
         snprintf(output, 24, TR("%um %02us", "%uм %02uс"), (unsigned)(seconds / 60),
                  (unsigned)(seconds % 60));
+    else if (seconds / 3600 > 99999)
+        snprintf(output, 24, TR("%lluh", "%lluч"), (unsigned long long)(seconds / 3600));
     else
         snprintf(output, 24, TR("%lluh %02um", "%lluч %02uм"), (unsigned long long)(seconds / 3600),
                  (unsigned)(seconds / 60 % 60));
@@ -321,12 +323,14 @@ static void draw_grid(const pspl_library_t *library, const ui_state_t *state,
         if (selected) pspl_gfx_rect(x - 2, y - 2, 152, 99, COLOR_SELECTED_BORDER, 2);
         if (artwork_is_wide(images, game->cover_path)) {
             /* PSP ICON0 ribbons have room for a full-width title below. */
-            pspl_image_draw(images, game, x + 5, y + 5, 95, 53);
-            pspl_text_draw_centered(x + 99, y + 8, 49, platform, 1, selected ? COLOR_TEXT : COLOR_ACCENT);
-            if (ui_text_width(duration, 1) <= 46)
-                pspl_text_draw_centered(x + 99, y + 31, 49, duration, 1, COLOR_TEXT);
-            else
-                pspl_text_draw_clipped(x + 103, y + 31, 43, duration, 1, COLOR_TEXT);
+            float info = ui_text_width(duration, 1);
+            float name = ui_text_width(platform, 1);
+            if (info < name) info = name;
+            if (info < 37) info = 37;
+            if (info > 87) info = 87;
+            pspl_image_draw(images, game, x + 5, y + 5, 134 - info, 53);
+            pspl_text_draw_centered(x + 142 - info, y + 8, info, platform, 1, selected ? COLOR_TEXT : COLOR_ACCENT);
+            pspl_text_draw_centered(x + 142 - info, y + 31, info, duration, 1, COLOR_TEXT);
             pspl_text_draw_wrapped(x + 6, y + 60, 137, game->title, 1, 2, COLOR_TEXT);
         } else {
             pspl_image_draw(images, game, x + 5, y + 6, 55, 83);

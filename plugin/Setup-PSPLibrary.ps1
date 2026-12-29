@@ -43,7 +43,7 @@ function Set-LibraryEntry([string]$List, [string]$Name, [int]$Switch) {
 
 try {
     if ($interactive) {
-        Write-Host "PSP Library 1.0 / Street 6.60 PRO-C / $root"
+        Write-Host "PSP Library 1.1 / Street 6.60 PRO-C / $root"
         $choice = Read-Host '1 = enable XMB and tracker, 2 = restore normal launcher, any other key = cancel'
         if ($choice -eq '1') { $Mode = 'Enable' }
         elseif ($choice -eq '2') { $Mode = 'Disable' }

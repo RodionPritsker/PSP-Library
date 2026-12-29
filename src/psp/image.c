@@ -8,7 +8,6 @@
 #include <string.h>
 
 #include "psplibrary/gfx.h"
-#include "psplibrary/text.h"
 #include "psplibrary/theme.h"
 #include "artwork.h"
 
@@ -34,64 +33,62 @@ static int next_power_of_two(int value)
     return result;
 }
 
-static void draw_compact_placeholder_icon(float x, float y, float width, float height)
-{
-    const pspl_theme_t *theme = pspl_theme_current();
-    float pad = width < 28.0f || height < 28.0f ? 3.0f : 5.0f;
-    float left = x + pad;
-    float top = y + pad;
-    float icon_width = width - pad * 2.0f;
-    float icon_height = height - pad * 2.0f;
-    float center_x = x + width * 0.5f;
-    float question_top = y + height * 0.27f;
-
-    if (icon_width < 5.0f || icon_height < 5.0f) return;
-    pspl_gfx_fill_rect(x, y, width, height, theme->surface_secondary);
-    pspl_gfx_rect(left, top, icon_width, icon_height, theme->border, 1.0f);
-    /* A small geometric question mark remains legible without another texture. */
-    pspl_gfx_fill_rect(center_x - 3.0f, question_top, 6.0f, 2.0f, theme->primary_text);
-    pspl_gfx_fill_rect(center_x + 2.0f, question_top + 2.0f, 2.0f, 5.0f, theme->primary_text);
-    pspl_gfx_fill_rect(center_x - 1.0f, question_top + 7.0f, 3.0f, 2.0f, theme->primary_text);
-    pspl_gfx_fill_rect(center_x - 1.0f, question_top + 12.0f, 3.0f, 3.0f, theme->primary_text);
-}
-
 static void placeholder(const char *label, float x, float y, float width, float height,
                         int compact)
 {
-    const pspl_theme_t *theme = pspl_theme_current();
-    if (compact) {
-        draw_compact_placeholder_icon(x, y, width, height);
+    const pspl_theme_t *t = pspl_theme_current();
+    float cx = x + (int)(width / 2), cy = y + (int)(height / 2);
+    int i;
+    pspl_gfx_fill_rect(x, y, width, height, t->surface_secondary);
+    if (compact || width < 46 || height < 56) {
+        if (width < 18 || height < 18) return;
+        pspl_gfx_fill_rect(cx - 7, cy - 8, 14, 16, t->secondary_text);
+        pspl_gfx_fill_rect(cx - 5, cy - 6, 10, 7, t->surface);
+        pspl_gfx_fill_rect(cx - 4, cy + 5, 8, 3, t->surface);
         return;
     }
-    /* A small pixel-art cartridge remains readable when a ROM has no cover. */
-    {
-        float cx = x + (int)(width / 2), cy = y + (int)(height / 2);
-        int i;
-        pspl_gfx_fill_rect(x, y, width, height, theme->surface_secondary);
-        if (width < 44 || height < 58) return;
-        pspl_gfx_fill_rect(cx - 18, cy - 22, 32, 44, theme->secondary_text);
-        pspl_gfx_fill_rect(cx + 14, cy - 18, 4, 40, theme->secondary_text);
-        pspl_gfx_fill_rect(cx - 14, cy - 16, 28, 23, theme->surface);
-        pspl_gfx_fill_rect(cx - 14, cy - 16, 28, 3, theme->accent);
-        pspl_gfx_fill_rect(cx - 5, cy - 8, 10, 3, theme->accent);
-        pspl_gfx_fill_rect(cx - 2, cy - 11, 4, 9, theme->accent);
-        pspl_gfx_fill_rect(cx - 13, cy + 14, 26, 8, theme->surface);
+    /* Draw the device once, leaving the platform name to the UI. */
+    if (label && (!strcmp(label, "GB") || !strcmp(label, "GBC"))) {
+        pspl_gfx_fill_rect(cx - 16, cy - 23, 32, 42, t->secondary_text);
+        pspl_gfx_fill_rect(cx - 16, cy + 19, 28, 4, t->secondary_text);
+        pspl_gfx_fill_rect(cx - 12, cy - 19, 24, 21, t->surface);
+        pspl_gfx_fill_rect(cx - 8, cy - 16, 16, 14, t->accent);
+        pspl_gfx_fill_rect(cx - 13, cy + 9, 10, 4, t->background);
+        pspl_gfx_fill_rect(cx - 10, cy + 6, 4, 10, t->background);
+        pspl_gfx_fill_rect(cx + 3, cy + 11, 4, 4, t->surface);
+        pspl_gfx_fill_rect(cx + 9, cy + 7, 4, 4, t->surface);
+    } else if (label && (!strcmp(label, "PSP") || !strcmp(label, "GBA"))) {
+        pspl_gfx_fill_rect(cx - 20, cy - 12, 40, 24, t->secondary_text);
+        pspl_gfx_fill_rect(cx - 22, cy - 8, 44, 16, t->secondary_text);
+        pspl_gfx_fill_rect(cx - 11, cy - 9, 22, 18, t->surface);
+        pspl_gfx_fill_rect(cx - 8, cy - 6, 16, 12, t->accent);
+        pspl_gfx_fill_rect(cx - 20, cy - 1, 7, 2, t->background);
+        pspl_gfx_fill_rect(cx - 18, cy - 3, 3, 6, t->background);
+        pspl_gfx_fill_rect(cx + 13, cy, 3, 3, t->background);
+        pspl_gfx_fill_rect(cx + 17, cy - 3, 3, 3, t->background);
+    } else if (label && !strcmp(label, "PS1")) {
+        static const int half[] = {7, 13, 16, 18, 19, 20, 20, 19, 18, 16, 13, 7};
+        for (i = 0; i < 12; ++i)
+            pspl_gfx_fill_rect(cx - half[i], cy - 18 + i * 3, 2 * half[i], 3, t->secondary_text);
+        pspl_gfx_fill_rect(cx - 5, cy - 7, 10, 14, t->accent);
+        pspl_gfx_fill_rect(cx - 7, cy - 5, 14, 10, t->accent);
+        pspl_gfx_fill_rect(cx - 3, cy - 3, 6, 6, t->surface);
+    } else {
+        pspl_gfx_fill_rect(cx - 18, cy - 22, 32, 44, t->secondary_text);
+        pspl_gfx_fill_rect(cx + 14, cy - 18, 4, 40, t->secondary_text);
+        pspl_gfx_fill_rect(cx - 14, cy - 16, 28, 23, t->surface);
+        pspl_gfx_fill_rect(cx - 14, cy - 16, 28, 3, t->accent);
+        pspl_gfx_fill_rect(cx - 5, cy - 8, 10, 3, t->accent);
+        pspl_gfx_fill_rect(cx - 2, cy - 11, 4, 9, t->accent);
+        pspl_gfx_fill_rect(cx - 13, cy + 14, 26, 8, t->surface);
         for (i = 0; i < 6; ++i)
-            pspl_gfx_fill_rect(cx - 11 + i * 4, cy + 16, 2, 6, theme->accent);
-        if (label && strcmp(label, "OTHER") && height >= 82)
-            pspl_text_draw_centered(x, cy + 23, width, label, 1, theme->primary_text);
+            pspl_gfx_fill_rect(cx - 11 + i * 4, cy + 16, 2, 6, t->accent);
     }
 }
 
 static void resolve_path(const char *path, char output[PSPL_IMAGE_PATH_LEN])
 {
-    if (path == NULL || path[0] == '\0') {
-        output[0] = '\0';
-    } else if (strncmp(path, "ms0:/", 5) == 0 || strncmp(path, "ef0:/", 5) == 0) {
-        snprintf(output, PSPL_IMAGE_PATH_LEN, "%s", path);
-    } else {
-        snprintf(output, PSPL_IMAGE_PATH_LEN, "%s", path);
-    }
+    snprintf(output, PSPL_IMAGE_PATH_LEN, "%s", path ? path : "");
 }
 
 static int load_png(const char *path, pspl_image_entry_t *entry)

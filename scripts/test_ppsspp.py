@@ -68,7 +68,7 @@ def capture(hwnd):
 
 
 @contextmanager
-def launch(root, output, label, title="PSP Library", app="GAME/PSPLIBRARY/EBOOT.PBP"):
+def launch(root, output, label, title="PSP Library", app="GAME/PSPLIBRARY/EBOOT.PBP", system_language=1):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -84,6 +84,8 @@ RemoteDebuggerLocal = True
 RemoteISOPort = {port}
 PauseOnLostFocus = False
 CheckForNewVersion = False
+[SystemParam]
+GameLanguage = {system_language}
 [Graphics]
 InternalResolution = 1
 GraphicsBackend = 2 (DIRECT3D11)
@@ -188,7 +190,7 @@ def run(root, output):
         psp = shot("psp-second", "rtrigger down")
         assert shot("filter-memory", "rtrigger ltrigger") == psp
         before_preview = shot("before-preview", "ltrigger select")
-        press("triangle cross down")
+        press("triangle cross down down")
         palettes = set()
         for mode in ("dark", "light"):
             for accent in ("amber", "ocean", "mint", "forest", "violet", "rose", "crimson"):
@@ -197,8 +199,8 @@ def run(root, output):
             press("up rtrigger down")
         assert len(palettes) == 14
         assert shot("cancel", "circle") == before_preview and not config.exists()
-        press("triangle cross right down right down cross")
-        assert config.read_text().splitlines() == ["version=1", "theme=light", "accent=ocean"]
+        press("triangle cross down right down right down cross")
+        assert config.read_text().splitlines() == ["version=1", "theme=light", "accent=ocean", "language=en"]
         press("cross square square")
         current = shot("history")
         assert b"SESSIONS 17\n" in database(demo)

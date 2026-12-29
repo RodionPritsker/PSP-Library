@@ -1,6 +1,6 @@
-# PSP Library v1.0
+# PSP Library v1.1
 
-An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. v1.0 adds an optional Game-column XMB entry and records individual ROMs in FrogGBA and compatible RetroArch configurations. The owner confirmed PSP recording on v0.9. The new build, including the XMB integration, still needs hardware validation.
+An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. v1.1 adds Russian and English menus, adaptive layouts for PSP icons and portrait covers, redesigned game details, button symbols and an updated Amber palette. The optional XMB shortcut and ROM recorder remain compatible with v1.0. The owner confirmed PSP recording on v0.9. The new build, including the XMB integration, still needs hardware validation.
 
 The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
@@ -73,6 +73,8 @@ GitHub Actions runs the host tests, builds all four binaries in `pspdev/pspdev:l
 
 ### PSP Street
 
+**Upgrading from v1.0:** replace only `EBOOT.PBP` in the existing application folder, either `PSP/GAME/PSPLIBRARY` or `PSP/PSPLIBRARY` when moved. Keep the existing modules, fonts, covers and data. A second installation is unnecessary.
+
 Use **psp-library-street-6.60.zip**. Read the [Russian installation and rollback guide](plugin/INSTALL-RU.txt). Back up `seplugins`, `PSP/GAME/PSPLIBRARY` and `PSP/SAVEDATA/PSPLIBRARY` first. Merge the ZIP with the card root. No active plugin lists or databases are included.
 
 - On Windows, run `Setup-PSPLibrary.ps1` from the card root and choose 1 to back up the lists, enable the tracker and XMB modules and move the application outside the regular games listing. Choose 2 to restore the normal launcher and leave tracking enabled. Restore before extracting another upgrade.
@@ -80,7 +82,7 @@ Use **psp-library-street-6.60.zip**. Read the [Russian installation and rollback
 - For direct launch, add `ms0:/seplugins/psplxmb.prx 1` once in VSH.TXT. It registers PSP Library above Memory Stick using the stock item artwork. The custom books icon belongs to the EBOOT. To remove the duplicate in the regular game list, move the entire app folder to `ms0:/PSP/PSPLIBRARY`. The shortcut accepts both paths. Leave SAVEDATA untouched.
 - Fully restart after changes. To roll back, change the last 1 on the launcher line to 0 and move the app back under GAME. In case of boot trouble, power off and use a card reader. Avoid running other XMB menu modifiers concurrently. The optional module is restricted to Street model 10 and firmware 6.60. It adapts [Game Categories Lite](https://github.com/codestation/gclite) for one shortcut. The ZIP includes corresponding source and license in XMB-source. It makes no writes to flash.
 
-Play a supported game for a minute, return to XMB and open PSP Library. **Triangle → TRACKER** shows the import result. FOUND checks only the file on the card. Confirm a new real session in MY LIBRARY. Remove `test100.flag` before this check.
+Play a supported game for a minute, return to XMB and open PSP Library. **Triangle → TRACKER** shows the import result. FOUND checks only the file on the card. Confirm a new real session in the library. Remove `test100.flag` before this check.
 
 The plugin reads DISC_ID, TITLE and DISC_VERSION from PARAM.SFO on the mounted game disc or in a PBP, and caches ICON0.PNG in `PSP/SAVEDATA/PSPLIBRARY/icons`. A valid disc ID is required. The recorder initially waits about 12 seconds for discs or 3 seconds for PBPs. Short launches may be missed. Sampling gaps over three seconds, including long suspends, are excluded. Pauses inside a game still count. A journal in `inbox` alternates between two 512-byte CRC-protected records every 15 seconds after detection. A clean stop also tries to save the tail. Forced exits can lose the last interval, and storage failures may lose more.
 
@@ -114,9 +116,9 @@ The independent interface configuration is stored at:
 ms0:/PSP/SAVEDATA/PSPLIBRARY/config.ini
 ```
 
-It contains the active theme in a readable format such as `version=1`, `theme=dark`, and `accent=amber`. The default is Dark Amber. Settings changes are previewed in memory and are written only after Apply; Cancel or Circle discards them. Missing, malformed, unknown, or unsupported configuration values safely return to Dark Amber.
+The original three-line file remains valid. The app starts in Russian on a PSP configured for Russian and in English otherwise. In **Triangle → Settings → Language**, select English or Русский with Left/Right, then choose Apply. Changes appear immediately. Cancel, Circle and Triangle restore the previous language and theme. Saving appends a fourth line, `language=en` or `language=ru`, to the version, theme and accent settings. This choice takes precedence over the console setting. Remove the language line before downgrading to v1.0 if you want to keep your theme. Game titles are unchanged. Invalid files use Dark Amber and the system language.
 
-The normal five-game demo is stored separately as `demo.db` and is never saved over user data. If there is no user database or importable session, the app starts in demo mode.
+The five-game demo uses a separate `demo.db` when there is no user library or importable session. It never writes over the user database.
 
 ### 100-game UI test mode
 
@@ -142,7 +144,7 @@ The packaged `PSP/SAVEDATA/PSPLIBRARY/test100.flag.example` can be renamed to `t
 
 **Statistics** opens on the current platform. Use L/R to browse platforms without changing the library selection. The bars show each game's play time relative to the longest one on that platform. Totals use stored game counters. The history pages show available records, which can be fewer than the stored session count in imported data. Totals under an hour show seconds. Longer totals use hours and minutes. History durations include seconds.
 
-**Settings** previews Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson. Change a value with Left/Right, L/R or X. Apply saves `config.ini`. Cancel, Circle and Triangle discard changes. Choose **Exit PSP Library** from the main menu to quit.
+**Settings** previews English/Russian, Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson. Change a value with Left/Right, L/R or X. Apply saves `config.ini`. Cancel, Circle and Triangle discard changes. Choose **Exit PSP Library** from the main menu to quit.
 
 Selection is remembered independently for every platform filter, including when sorting, paging, or changing view modes.
 
@@ -158,11 +160,11 @@ The included `covers/` files are original project test artwork, pre-scaled to fi
 
 The two 512×272 RGBA framebuffers use 1,114,112 bytes of VRAM. A 16-bit depth buffer reserves 278,528 bytes. All three use separate byte ranges. The two GU command lists use 1 MiB each in RAM. The eight cover textures can use up to 1 MiB combined with power-of-two padding. The packaged T8 atlas is 262,144 bytes and its metadata is 138,780 bytes on disk. These figures describe resource sizes. Actual peak RAM usage on hardware has yet to be measured.
 
-Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. The app applies the active palette live to GRID, LIST, GAME DETAILS, menus, settings, controls, and placeholders without reloading the font atlas or cover textures. LIST uses a compact geometric missing-cover icon so platform names are not clipped inside 23x23 thumbnails; GRID and GAME DETAILS retain their larger platform-labelled placeholders.
+Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic fallback, word wrapping, and ellipsis. The theme module contains all 14 Dark/Light x Amber/Ocean/Mint/Forest/Violet/Rose/Crimson combinations with semantic colors. The app applies the active palette live to GRID, LIST, GAME DETAILS, menus, settings, controls, and placeholders without reloading the font atlas or cover textures. Missing covers use small platform illustrations. The grid adapts to landscape and portrait artwork and preserves aspect ratios. The list uses a compact cartridge icon. Game details give the title the full top row and keep four history entries visible.
 
 ## Compatibility
 
-v1.0 preserves the following features.
+v1.1 preserves the following features.
 
 - PSPLIB 2 and migration from legacy databases
 - dynamic game/session storage, CRC validation, and `.bak` recovery
@@ -191,10 +193,11 @@ Run with a trusted package, a desktop session and PPSSPP for Windows (tested wit
 
 ```powershell
 python -m pip install websocket-client Pillow
-python scripts/test_ppsspp.py D:/PPSSPP release/v1.0/psp-library-ppsspp.zip build/ppsspp-check
-python scripts/test_tracker.py D:/PPSSPP release/v1.0/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
-python scripts/test_rom.py D:/PPSSPP release/v1.0/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
-./scripts/test_setup.ps1 -Zip release/v1.0/psp-library-street-6.60.zip
+python scripts/test_language.py D:/PPSSPP release/v1.1/psp-library-street-6.60.zip build/language-check
+python scripts/test_ppsspp.py D:/PPSSPP release/v1.1/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_tracker.py D:/PPSSPP release/v1.1/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
+python scripts/test_rom.py D:/PPSSPP release/v1.1/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
+./scripts/test_setup.ps1 -Zip release/v1.1/psp-library-street-6.60.zip
 ```
 
 The ROM test replays emulator file events and boots the moved EBOOT. The setup test exercises conflict detection, backups, repeated installation and rollback on a disposable directory. The recorder test runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.
