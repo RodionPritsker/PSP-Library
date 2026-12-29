@@ -112,6 +112,7 @@ int import_inbox(pspl_library_t *lib)
     char path[96];
     tracker_record r;
     tracker_state.installed = pspl_storage_exists("ms0:/seplugins/pspltracker.prx");
+    tracker_state.xmb = pspl_storage_exists("ms0:/seplugins/psplxmb.prx");
     loaded = load_user(lib);
     count = list_batch();
     if (tracker_state.failed) {

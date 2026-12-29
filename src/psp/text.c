@@ -9,8 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PSPL_FONT_ATLAS_PATH "ms0:/PSP/GAME/PSPLIBRARY/assets/fonts/pspl_noto_sans_sdf.t8"
-#define PSPL_FONT_META_PATH  "ms0:/PSP/GAME/PSPLIBRARY/assets/fonts/pspl_noto_sans_sdf.meta"
+#define PSPL_FONT_ATLAS_PATH "assets/fonts/pspl_noto_sans_sdf.t8"
+#define PSPL_FONT_META_PATH  "assets/fonts/pspl_noto_sans_sdf.meta"
 #define PSPL_FONT_MAGIC_V1 "T8S1"
 #define PSPL_FONT_MAGIC_V2 "T8S2"
 #define PSPL_FONT_MAX_CODEPOINT 65536U

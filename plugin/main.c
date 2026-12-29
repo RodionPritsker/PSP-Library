@@ -4,7 +4,7 @@
 #include <string.h>
 #include "capture.h"
 
-PSP_MODULE_INFO("PSPLibraryTracker", 0x1000, 0, 9);
+PSP_MODULE_INFO("PSPLibraryTracker", 0x1000, 1, 0);
 
 static tracker_source source;
 static volatile int stop;

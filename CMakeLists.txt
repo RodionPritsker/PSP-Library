@@ -19,6 +19,7 @@ add_executable(${PROJECT_NAME}
     src/core/text_layout.c
     src/tracker/psp_tracker.c
     src/tracker/record.c
+    src/tracker/rom.c
     src/tracker/psp_fs.c
 )
 
@@ -40,5 +41,5 @@ create_pbp_file(
     BACKGROUND_PATH NULL
     PREVIEW_PATH NULL
     TITLE "PSP Library"
-    VERSION 09.00
+    VERSION 01.00
 )

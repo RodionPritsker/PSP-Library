@@ -115,7 +115,8 @@ int import_record(pspl_library_t *lib, const tracker_record *r)
     }
     if ((!game && lib->game_count >= PSPL_STORAGE_MAX_GAMES) ||
         lib->session_count >= PSPL_STORAGE_MAX_SESSIONS) return -1;
-    record_icon_path(r, icon);
+    if (platform <= PSPL_PLATFORM_PS1) record_icon_path(r, icon);
+    else snprintf(icon, sizeof(icon), ICON_DIR "/%s-%s.png", pspl_platform_name(platform), r->disc_id);
     if ((!game || !game->cover_path[0]) && pspl_psp_path_present(icon) == 1)
         info.cover_path = icon;
     info.file_present = r->pbp_path[0] ? pspl_psp_path_present(r->pbp_path) : -1;

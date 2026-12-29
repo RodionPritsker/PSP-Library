@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "capture.h"
+#include "rom.h"
 
 /* Single worker. No heap, no file handles held across checkpoints. */
 static unsigned char scratch[SFO_LIMIT] __attribute__((aligned(64)));
@@ -115,6 +116,154 @@ static int checkpoint(const char *queue, tracker_record *r, unsigned slot)
     return sceIoClose(fd) >= 0 && ok;
 }
 
+/* Only watch the selected emulator's own small metadata files. No changes
+ * to its ROMs, save files, firmware, or game I/O. */
+typedef struct {
+    char path[280];
+    int mode;
+    SceOff size;
+    ScePspDateTime time;
+} rom_marker;
+
+/* Take the initial snapshot before the emulator opens its ROM chooser.
+ * A pre-existing history file alone never creates a session. */
+static int changed(rom_marker *m, int baseline)
+{
+    SceIoStat st;
+    if (sceIoGetstat(m->path, &st) < 0 || st.st_size <= 0) return 0;
+    if (m->size == st.st_size && !memcmp(&m->time, &st.st_mtime, sizeof(m->time))) return 0;
+    m->size = st.st_size;
+    m->time = st.st_mtime;
+    return !baseline;
+}
+
+static int read_marker(rom_marker *m, tracker_record *r)
+{
+    SceUID fd = sceIoOpen(m->path, PSP_O_RDONLY, 0);
+    int bytes = -1;
+    if (fd < 0) return 0;
+    if (m->mode != ROM_FROG_LOG || m->size <= 1024 ||
+        sceIoLseek(fd, -1024, PSP_SEEK_END) >= 0)
+        bytes = sceIoRead(fd, scratch, m->mode == ROM_RETRO ? 4096 : 1024);
+    sceIoClose(fd);
+    if (bytes <= 0) return 0;
+    scratch[bytes] = 0;
+    return rom_path((const char *)scratch, m->mode, r);
+}
+
+/* Bound reads even on large cartridges. Identity survives a rename, but
+ * revisions with equal length and identical sampled sectors can coincide. */
+static int identify_rom(tracker_record *r)
+{
+    SceUID fd = sceIoOpen(r->pbp_path, PSP_O_RDONLY, 0);
+    SceOff size;
+    unsigned n;
+    int ok = 0;
+    if (fd < 0) return 0;
+    size = sceIoLseek(fd, 0, PSP_SEEK_END);
+    if (size <= 0 || (u64)size > UINT32_MAX || sceIoLseek(fd, 0, PSP_SEEK_SET) < 0) goto done;
+    n = size > (SceOff)sizeof(scratch) ? sizeof(scratch) / 2 : (unsigned)size;
+    if (!read_exact(fd, scratch, n)) goto done;
+    if (size > (SceOff)sizeof(scratch)) {
+        if (sceIoLseek(fd, size - n, PSP_SEEK_SET) != size - n ||
+            !read_exact(fd, scratch + n, n)) goto done;
+        n *= 2;
+    }
+    rom_identity(r, scratch, n, (uint32_t)size);
+    ok = 1;
+done:
+    sceIoClose(fd);
+    return ok;
+}
+
+static void ensure_queue(void)
+{
+    sceIoMkdir("ms0:/PSP/SAVEDATA", 0777);
+    sceIoMkdir("ms0:/PSP/SAVEDATA/PSPLIBRARY", 0777);
+    sceIoMkdir(QUEUE_DIR, 0777);
+}
+
+static int watch_roms(rom_marker *markers, unsigned count, volatile int *stop)
+{
+    tracker_record active = {0}, candidate;
+    SceIoStat st;
+    char queue[96];
+    uint32_t last = 0, saved = 0, next = 1;
+    unsigned i, slot = 0;
+    for (i = 0; i < count; ++i) changed(&markers[i], 1);
+    while (!*stop) {
+        uint32_t now;
+        sceKernelDelayThread(1000000);
+        now = now_seconds();
+        if (!now) continue;
+        if (active.start) record_sample(&active, &last, now);
+        for (i = 0; i < count && !*stop; ++i) {
+            if (!changed(&markers[i], 0)) continue;
+            memset(&candidate, 0, sizeof(candidate));
+            if (!read_marker(&markers[i], &candidate)) {
+                /* A new unsupported selection must not continue an old timer. */
+                if (markers[i].mode == ROM_FROG_LOG) continue;
+            } else {
+                if (active.start && !strcmp(active.pbp_path, candidate.pbp_path)) continue;
+                if (!identify_rom(&candidate)) {
+                    /* A writer may still have the ROM open exclusively. */
+                    markers[i].size = 0;
+                    continue;
+                }
+            }
+            if (active.start && active.seconds > saved && !checkpoint(queue, &active, slot)) {
+                markers[i].size = 0;
+                continue;
+            }
+            active.start = 0;
+            if (!candidate.platform) continue;
+            snprintf(queue, sizeof(queue), QUEUE_DIR "/%08X.run", (unsigned)now);
+            if (sceIoGetstat(queue, &st) == 0) continue;
+            active = candidate;
+            active.magic = RECORD_MAGIC;
+            active.start = last = now;
+            slot = saved = 0;
+            next = 1;
+        }
+        if (active.start && active.seconds >= next && !*stop) {
+            if (!saved) ensure_queue();
+            if (checkpoint(queue, &active, slot)) {
+                saved = active.seconds;
+                slot ^= 1U;
+            }
+            next = active.seconds + (saved ? RECORD_INTERVAL : 3U);
+        }
+    }
+    if (active.start && active.seconds > saved) checkpoint(queue, &active, slot);
+    return 0;
+}
+
+static int emulator(const char *boot, volatile int *stop)
+{
+    rom_marker markers[3] = {0};
+    SceIoStat st;
+    char *file;
+    int mode = rom_source_path(boot, markers[0].path);
+    if (mode == ROM_RETRO) {
+        markers[0].mode = mode;
+        return watch_roms(markers, 1, stop);
+    }
+    if (!markers[0].path[0]) return 1;
+    file = markers[0].path + strlen(markers[0].path) - strlen("lastPlayed");
+    if (!mode) {
+        strcpy(file, "FROGGBA.CFG");
+        if (sceIoGetstat(markers[0].path, &st) < 0) return 1;
+        strcpy(file, "lastPlayed");
+    }
+    markers[0].mode = ROM_LAST;
+    markers[1].mode = markers[2].mode = ROM_FROG_LOG;
+    memcpy(markers[1].path, markers[0].path, (size_t)(file - markers[0].path));
+    strcpy(markers[1].path + (file - markers[0].path), "froggba_debug.log");
+    memcpy(markers[2].path, markers[0].path, (size_t)(file - markers[0].path));
+    strcpy(markers[2].path + (file - markers[0].path), "roms/froggba_debug.log");
+    return watch_roms(markers, 3, stop);
+}
+
 int capture_run(const tracker_source *s, volatile int *stop)
 {
     tracker_record r;
@@ -123,6 +272,7 @@ int capture_run(const tracker_source *s, volatile int *stop)
     uint32_t last, saved = 0, next = 0, icon = 0, length = 0;
     unsigned slot = 0, tries = 0;
     int ready = 0;
+    if (!s->disc && s->platform == PSPL_PLATFORM_PSP && !emulator(s->path, stop)) return 0;
     memset(&r, 0, sizeof(r));
     r.magic = RECORD_MAGIC;
     r.platform = s->platform;
@@ -147,11 +297,7 @@ int capture_run(const tracker_source *s, volatile int *stop)
             ready = 1;
         }
         if (r.seconds >= next && !*stop) {
-            if (!saved) {
-                sceIoMkdir("ms0:/PSP/SAVEDATA", 0777);
-                sceIoMkdir("ms0:/PSP/SAVEDATA/PSPLIBRARY", 0777);
-                sceIoMkdir(QUEUE_DIR, 0777);
-            }
+            if (!saved) ensure_queue();
             if (checkpoint(queue, &r, slot)) {
                 slot ^= 1U;
                 if (!saved) copy_icon(s, &r, icon, length, stop);

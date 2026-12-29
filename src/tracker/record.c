@@ -1,5 +1,6 @@
 #include "record.h"
 #include "import.h"
+#include "rom.h"
 #include "../core/crc.h"
 #include <stdio.h>
 #include <string.h>
@@ -34,11 +35,12 @@ int record_valid(const tracker_record *r)
     char id[12];
     return r->magic == RECORD_MAGIC && r->start && r->seconds &&
            r->seconds <= UINT32_MAX - r->start &&
-           (r->platform == PSPL_PLATFORM_PSP || r->platform == PSPL_PLATFORM_PS1) &&
            r->title[0] && !r->title[sizeof(r->title)-1] && !r->version[sizeof(r->version)-1] &&
            !r->pbp_path[sizeof(r->pbp_path)-1] &&
-           (!r->pbp_path[0] || (!strncmp(r->pbp_path, "ms0:/", 5) && !strstr(r->pbp_path, ".."))) &&
-           !r->disc_id[10] && normalize_disc_id(r->disc_id, id) && !strcmp(r->disc_id, id) &&
+           ((r->platform == PSPL_PLATFORM_PSP || r->platform == PSPL_PLATFORM_PS1) ?
+            ((!r->pbp_path[0] || (!strncmp(r->pbp_path, "ms0:/", 5) && !strstr(r->pbp_path, ".."))) &&
+             !r->disc_id[10] && normalize_disc_id(r->disc_id, id) && !strcmp(r->disc_id, id)) :
+            rom_valid(r)) &&
            r->checksum == record_checksum(r);
 }
 

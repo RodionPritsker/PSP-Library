@@ -78,7 +78,7 @@ jobs:
         run: |
           mkdir -p package/seplugins
           mkdir -p package/XMB-source
-          cp xmb/*.c xmb/*.h xmb/*.S xmb/*.s xmb/*.txt xmb/Makefile xmb/exports.exp package/XMB-source/
+          cp xmb/main.c xmb/*.h xmb/*.S xmb/*.s xmb/*.txt xmb/Makefile xmb/exports.exp package/XMB-source/
           cp build/psplxmb.prx build/pspltracker.prx plugin/*.TXT.example package/seplugins/
           cp plugin/INSTALL-RU.txt plugin/GameDiary-LICENSE.txt package/
           (cd package && zip -r ../psp-library-street-6.60.zip PSP seplugins XMB-source INSTALL-RU.txt GameDiary-LICENSE.txt)

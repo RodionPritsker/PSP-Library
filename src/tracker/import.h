@@ -9,6 +9,7 @@ typedef struct {
     int failed;
     int backup;
     int installed;
+    int xmb;
 } tracker_status;
 
 const tracker_record *newest_slot(const tracker_record slots[2], size_t bytes);

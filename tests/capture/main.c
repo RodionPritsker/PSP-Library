@@ -20,7 +20,13 @@ static int exercise(int platform, int disc, unsigned seconds)
     tracker_source s = {platform, disc, "ms0:/testmedia/PSP_GAME"};
     int status;
     SceUID timer;
-    if (!disc) {
+    if (disc == 2) {
+        tracker_source frog = {platform, 0, "ms0:/PSP/GAME/Gameboy Advance/EBOOT.PBP"};
+        s = frog;
+    } else if (disc == 3) {
+        tracker_source retro = {platform, 0, "ms0:/PSP/GAME/RetroArch/CORES/gambatte_libretro.PBP"};
+        s = retro;
+    } else if (!disc) {
         tracker_source pops = {platform, 0, "ms0:/testmedia/EBOOT.PBP"};
         s = pops;
     }
@@ -36,8 +42,15 @@ static int exercise(int platform, int disc, unsigned seconds)
 int main(void)
 {
     SceIoStat st;
-    if (sceIoGetstat("ms0:/testmedia/fixture.flag", &st) == 0 &&
-        exercise(PSPL_PLATFORM_PSP, 1, 15) == 0 && exercise(PSPL_PLATFORM_PS1, 0, 20) == 0) {
+    int ok;
+    if (sceIoGetstat("ms0:/testmedia/frog.flag", &st) == 0)
+        ok = exercise(PSPL_PLATFORM_PSP, 2, 21) == 0;
+    else if (sceIoGetstat("ms0:/testmedia/retro.flag", &st) == 0)
+        ok = exercise(PSPL_PLATFORM_PSP, 3, 21) == 0;
+    else
+        ok = sceIoGetstat("ms0:/testmedia/fixture.flag", &st) == 0 &&
+             exercise(PSPL_PLATFORM_PSP, 1, 15) == 0 && exercise(PSPL_PLATFORM_PS1, 0, 20) == 0;
+    if (ok) {
         SceUID done = sceIoOpen("ms0:/testmedia/finished", PSP_O_WRONLY | PSP_O_CREAT, 0666);
         if (done >= 0) sceIoClose(done);
     }

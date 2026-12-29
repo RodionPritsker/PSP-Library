@@ -1,5 +1,5 @@
 TARGET = pspltracker
-OBJS = main.o capture.o record.o metadata.o
+OBJS = main.o capture.o record.o rom.o metadata.o
 VPATH = ../src/tracker
 INCDIR = ../include ../src/tracker
 CFLAGS = -Os -G0 -Wall -Wextra -Werror -std=gnu99 -fno-builtin

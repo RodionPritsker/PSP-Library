@@ -80,7 +80,7 @@ static void resolve_path(const char *path, char output[PSPL_IMAGE_PATH_LEN])
     } else if (strncmp(path, "ms0:/", 5) == 0 || strncmp(path, "ef0:/", 5) == 0) {
         snprintf(output, PSPL_IMAGE_PATH_LEN, "%s", path);
     } else {
-        snprintf(output, PSPL_IMAGE_PATH_LEN, "ms0:/PSP/GAME/PSPLIBRARY/%s", path);
+        snprintf(output, PSPL_IMAGE_PATH_LEN, "%s", path);
     }
 }
 

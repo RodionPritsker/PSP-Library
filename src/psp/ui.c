@@ -137,7 +137,7 @@ static void draw_header(const ui_state_t *state, int demo_mode, size_t count,
     pspl_text_draw(right, 9, sorts[state->navigation.sort], 1, COLOR_ACCENT);
     if (tracker_state.failed || tracker_state.skipped)
         pspl_text_draw(130, 9, "!", 1, COLOR_ACCENT);
-    else if (right > 169) pspl_text_draw(130, 9, "V0.9", 1, COLOR_MUTED);
+    else if (right > 169) pspl_text_draw(130, 9, "V1.0", 1, COLOR_MUTED);
 }
 
 static void draw_footer(void)
@@ -381,11 +381,13 @@ static void draw_tracker(int demo_mode)
     draw_stat(320, 68, 148, "DAMAGED", value);
     pspl_text_draw_wrapped(14, 120, 450, message, 1, 2, COLOR_TEXT);
     pspl_gfx_fill_rect(12, 163, 456, 1, COLOR_BORDER);
-    pspl_text_draw(14, 175, "PLUGIN FILE", 1, COLOR_MUTED);
+    pspl_text_draw(14, 175, "GAME / POPS", 1, COLOR_MUTED);
     pspl_text_draw(120, 175, demo_mode == 2 ? "NOT CHECKED" :
                    t->installed ? "FOUND" : "NOT FOUND", 1, COLOR_TEXT);
-    pspl_text_draw(14, 199, "ms0:/seplugins/pspltracker.prx", 1, COLOR_ACCENT);
-    pspl_text_draw(14, 227, "Enable in GAME.TXT for PSP and POPS.TXT for PS1.", 1, COLOR_MUTED);
+    pspl_text_draw(14, 199, "XMB FILE", 1, COLOR_MUTED);
+    pspl_text_draw(120, 199, demo_mode == 2 ? "NOT CHECKED" :
+                   t->xmb ? "FOUND" : "NOT FOUND", 1, COLOR_TEXT);
+    pspl_text_draw(14, 231, "ROM sources: FrogGBA and RetroArch history", 1, COLOR_MUTED);
 }
 
 static void draw_statistics(const pspl_library_t *library, pspl_platform_t filter)
