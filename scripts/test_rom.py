@@ -102,8 +102,8 @@ def run(root, out, harness, frog_log):
     user = save / "library.db"
     with launch(root, out, "moved", app="PSPLIBRARY/EBOOT.PBP") as (shot, press, command):
         shot("rom-grid")
-        shot("rom-status", "triangle down down cross")
-        shot("rom-statistics", "circle triangle down cross")
+        shot("rom-statistics", "triangle down cross")
+        shot("rom-history", "left")
         data = database(user)
         assert b"GAMES 6\n" in data and b"SESSIONS 6\n" in data, data
         assert b"Previous" not in data and not list(queue.glob("*.run"))

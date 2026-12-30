@@ -13,6 +13,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+static uint32_t local_hour(int year, int month, int day, int hour)
+{
+    struct tm t = {0};
+    t.tm_year = year - 1900;
+    t.tm_mon = month - 1;
+    t.tm_mday = day;
+    t.tm_hour = hour;
+    t.tm_isdst = -1;
+    return (uint32_t)mktime(&t);
+}
 
 static void make_game(pspl_game_t *game, pspl_platform_t platform, const char *title, const char *key)
 {
@@ -358,6 +370,52 @@ static void test_statistics(void)
     assert(summary.seconds > UINT32_MAX && summary.sessions > UINT32_MAX);
     assert(summary.top[0] == &library.games[5] && summary.top[4] == &library.games[4]);
     pspl_library_free(&library);
+}
+
+static void test_activity(void)
+{
+    pspl_library_t lib;
+    pspl_game_t g;
+    activity_report a = {0};
+    uint32_t now = local_hour(2024, 3, 1, 16);
+    uint32_t times[] = {now, local_hour(2024, 2, 28, 12), local_hour(2024, 2, 29, 11),
+                        local_hour(2023, 12, 31, 23), local_hour(2024, 2, 29, 23),
+                        local_hour(2024, 2, 23, 18), local_hour(2024, 2, 24, 11)};
+    unsigned durations[] = {60, 120, 45, 70, 4000, 100, 30};
+    size_t i;
+    pspl_library_init(&lib);
+    assert(!activity_build(&lib, PSPL_PLATFORM_ALL, STATS_ALL, now, 0, &a) && !a.count);
+    make_game(&g, PSPL_PLATFORM_PSP, "A", "A");
+    g.total_seconds = 5000; /* Legacy counters can exceed the recorded history. */
+    assert(!pspl_library_add_game(&lib, &g));
+    make_game(&g, PSPL_PLATFORM_GBA, "B", "B");
+    assert(!pspl_library_add_game(&lib, &g));
+    for (i = 0; i < sizeof(times)/sizeof(*times); ++i) {
+        pspl_session_t s = {{0}, times[i], times[i] + durations[i], durations[i]};
+        strcpy(s.game_id, lib.games[i%2].id);
+        assert(!pspl_library_append_session(&lib, &s));
+    }
+    assert(!activity_build(&lib, PSPL_PLATFORM_ALL, STATS_ALL, now, 0, &a));
+    assert(a.count == 7 && a.days == 6 && a.totals.seconds == 5000 && a.seconds == 4425);
+    assert(a.bins == 2 && a.first_year == 2023 && a.bars[0] == 70 && a.bars[1] == 4355);
+    assert(a.rows[0].session == &lib.sessions[0] && a.rows[6].session == &lib.sessions[3]);
+    assert(a.best_seconds == 4045 && a.streak == 3 && a.streak_end == now);
+    assert(a.rows[a.longest].session->duration_seconds == 4000);
+    assert(!activity_build(&lib, PSPL_PLATFORM_ALL, STATS_WEEK, now, 0, &a));
+    assert(a.totals.seconds == 4255 && a.totals.games == 2 && a.count == 5);
+    assert(a.bars[0] == 30 && a.bars[5] == 4045 && a.bars[6] == 60);
+    assert(a.totals.top_seconds[0] == 4135 && a.totals.top_seconds[1] == 120);
+    assert(!activity_build(&lib, PSPL_PLATFORM_ALL, STATS_MONTH, now, stats_month(now)-1, &a));
+    assert(a.bins == 29 && a.first_weekday == 3 && a.bars[28] == 4045 && a.streak == 2);
+    assert(!activity_build(&lib, PSPL_PLATFORM_ALL, STATS_TODAY, now, 0, &a));
+    assert(a.count == 1 && a.bars[16] == 60 && a.bins == 24);
+    assert(!activity_build(&lib, PSPL_PLATFORM_GBA, STATS_YEAR, now, 0, &a));
+    assert(a.count == 2 && a.bars[1] == 220 && a.totals.top[0] == &lib.games[1]);
+    assert(!activity_build(&lib, PSPL_PLATFORM_GB, STATS_ALL, now, 0, &a));
+    assert(!a.count && !a.totals.games && !a.streak);
+    activity_free(&a);
+    pspl_library_free(&lib);
+    puts("Activity periods, leap day, chronology, streaks and platform totals: OK");
 }
 
 static void corrupt_first_byte(const char *path)
@@ -978,6 +1036,7 @@ int main(void)
     test_navigation();
     test_adjacent_filters();
     test_statistics();
+    test_activity();
     test_page_navigation();
     test_navigation_repeat();
     test_events();

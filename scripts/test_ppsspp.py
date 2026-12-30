@@ -178,6 +178,19 @@ def run(root, output):
         assert detail != grid
         menu = shot("menu", "triangle")
         stats = shot("statistics", "down cross")
+        chart = shot("chart", "right")
+        week = shot("chart-week", "square")
+        assert week != chart
+        shot("chart-month", "square")
+        shot("chart-year", "square")
+        shot("chart-today", "square")
+        assert shot("chart-all", "square") == chart
+        shot("calendar", "right")
+        shot("records", "right")
+        feed = shot("feed", "right")
+        assert shot("feed-next", "down") != feed
+        assert shot("feed-return", "up") == feed
+        assert shot("overview-return", "right") == stats
         assert len({detail, menu, stats, shot("statistics-psp", "rtrigger")}) == 4
         assert shot("return", "circle") == detail
         assert shot("grid-return", "circle left") == grid
@@ -255,7 +268,8 @@ def run(root, output):
     user_db.write_bytes(b"PSPLIB 2\nincomplete\n")
     with launch(root, output, "recovery") as (shot, press, command):
         recovered = shot("recovery")
-        assert recovered == personal
+        assert recovered != personal and recovered[:480*247*3] == personal[:480*247*3]
+        assert shot("recovery-dismissed", "square") == personal
         assert shot("recovered-detail", "cross") != recovered
         assert (save / "library.db.bak").read_bytes() == original
     config.write_text("invalid\n")

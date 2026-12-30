@@ -79,7 +79,20 @@ def run(root, output):
         shot("ru-portrait", "circle right cross")
         shot("ru-menu", "triangle")
         shot("ru-stats", "down cross")
-        shot("ru-tracker", "circle triangle down down cross")
+        chart = shot("ru-chart", "right")
+        month = shot("ru-calendar", "right")
+        assert shot("ru-last-month", "up") != month
+        assert shot("ru-this-month", "down") == month
+        shot("ru-records", "right")
+        feed = shot("ru-feed", "right")
+        assert shot("ru-older", "down") != feed
+        assert shot("ru-newer", "up") == feed
+        assert shot("ru-chart-return", "right right") == chart
+        shot("ru-week", "square")
+        shot("ru-month", "square")
+        shot("ru-year", "square")
+        shot("ru-today", "square")
+        assert shot("ru-all", "square") == chart
         shot("ru-empty", "circle circle ltrigger")
         shot("ru-light", "rtrigger triangle cross down right down right")
         shot("ru-cancel", "triangle")

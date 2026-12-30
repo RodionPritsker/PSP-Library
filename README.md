@@ -1,6 +1,6 @@
-# PSP Library v1.4.2
+# PSP Library v1.5
 
-An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. Version 1.4.2 reduces Memory Stick activity in FrogGBA and RetroArch. The XMB launcher is unchanged.
+An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. Version 1.5 adds offline activity statistics and a three-item menu. The XMB launcher and recorder are unchanged from 1.4.2.
 
 The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
@@ -73,6 +73,8 @@ GitHub Actions runs the host tests, builds all four binaries in `pspdev/pspdev:l
 
 ### PSP Street
 
+**Upgrading from v1.4.2** — Replace only the existing `EBOOT.PBP`. The plugin configuration, save data and both PRXs can stay in place.
+
 **Upgrading from v1.4 or v1.4.1** — Back up and replace `seplugins/pspltracker.prx` and the existing `EBOOT.PBP` in `PSP/GAME/PSPLIBRARY` or `PSP/PSPLIBRARY` if moved. Keep the existing XMB module, configuration and saved data. Exit the game before updating.
 
 Use **psp-library-street-6.60.zip**. Read the [Russian installation and rollback guide](plugin/INSTALL-RU.txt). Back up `seplugins`, `PSP/GAME/PSPLIBRARY` and `PSP/SAVEDATA/PSPLIBRARY` first. Merge the ZIP with the card root. No active plugin lists or databases are included.
@@ -82,7 +84,7 @@ Use **psp-library-street-6.60.zip**. Read the [Russian installation and rollback
 - On Street the add-on uses the unused LocationFree keys ET/FC/FL. With compatible 6.60 PAF exports it provides the artwork during named GIM decoding. It can also recognize the three previously inspected PS5 theme images by size and CRC when the atlas is loaded ahead of time. Other paths may retain the theme's icons. No flash or theme writes. To skip the icon integration create an empty seplugins/psplxmb-theme.flag and reboot. The alternative seplugins/psplxmb-folder.flag selects EK/EO/ES. Both leave the return fix active.
 - For manual tracking alone add `ms0:/seplugins/pspltracker.prx 1` in GAME.TXT and POPS.TXT. To recover if XMB cannot boot, power off and use a card reader to select option 2. The ZIP includes the GPL source and notices for the launcher derived from [Game Categories Lite](https://github.com/codestation/gclite).
 
-Play a supported game for a minute, return to XMB and open PSP Library. **Triangle → TRACKER** shows the import result. FOUND checks only the file on the card. Confirm a new real session in the library. Remove `test100.flag` before this check.
+Remove `test100.flag`, play a supported game for a minute, return to XMB and open PSP Library. Look for its session in Statistics → History. The footer shows import problems, backup recovery or a missing recorder alongside the XMB module until the first button press.
 
 The plugin reads DISC_ID, TITLE and DISC_VERSION from PARAM.SFO on the mounted game disc or in a PBP, and caches ICON0.PNG in `PSP/SAVEDATA/PSPLIBRARY/icons`. A valid disc ID is required. The recorder initially waits about 12 seconds for discs or 3 seconds for PBPs. Short launches may be missed. PSP and PS1 time samples normally occur every two seconds. Sampling gaps over three seconds, including long suspends, are excluded. Pauses inside a game still count. A journal in `inbox` alternates between two 512-byte CRC-protected records every 60 seconds of play after the first save. A clean stop also tries to save the tail. Forced exits can lose the last interval, and storage failures may lose more.
 
@@ -146,7 +148,7 @@ The packaged `PSP/SAVEDATA/PSPLIBRARY/test100.flag.example` can be renamed to `t
 - Square: add 45 seconds in DEMO or TEST 100. Only the corresponding fixture database is written. Square has no effect in MY LIBRARY.
 - Triangle: open the main menu from the library or a game, or dismiss the active menu
 
-**Statistics** opens on the current platform. Use L/R to browse platforms without changing the library selection. The bars show each game's play time relative to the longest one on that platform. Totals use stored game counters. The history pages show available records, which can be fewer than the stored session count in imported data. Totals under an hour show seconds. Longer totals use hours and minutes. History durations include seconds.
+**Statistics** uses Left/Right for Overview, Chart, Calendar, Records and History. Square cycles all time, last seven days including today, current month, current year and today. L/R controls the independent platform filter. Up/Down browses calendar months or history pages. The calendar always displays a full month. The all-time overview retains legacy game totals. Other views use available sessions, counted on their local start date. Today groups starts by hour. The all-time chart uses months for a single year or groups of years for longer histories. Records include the longest session, busiest day and longest streak with its end date.
 
 **Settings** previews English/Russian, Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson. Change a value with Left/Right, L/R or X. Apply saves `config.ini`. Cancel, Circle and Triangle discard changes. Choose **Exit PSP Library** from the main menu to quit.
 
@@ -197,11 +199,11 @@ Run with a trusted package, a desktop session and PPSSPP for Windows (tested wit
 
 ```powershell
 python -m pip install websocket-client Pillow
-python scripts/test_language.py D:/PPSSPP release/v1.4.2/psp-library-street-6.60.zip build/language-check
-python scripts/test_ppsspp.py D:/PPSSPP release/v1.4.2/psp-library-ppsspp.zip build/ppsspp-check
-python scripts/test_tracker.py D:/PPSSPP release/v1.4.2/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
-python scripts/test_rom.py D:/PPSSPP release/v1.4.2/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
-./scripts/test_setup.ps1 -Zip release/v1.4.2/psp-library-street-6.60.zip
+python scripts/test_language.py D:/PPSSPP release/v1.5/psp-library-street-6.60.zip build/language-check
+python scripts/test_ppsspp.py D:/PPSSPP release/v1.5/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_tracker.py D:/PPSSPP release/v1.5/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
+python scripts/test_rom.py D:/PPSSPP release/v1.5/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
+./scripts/test_setup.ps1 -Zip release/v1.5/psp-library-street-6.60.zip
 ```
 
 The ROM test replays emulator file events and boots the moved EBOOT. The setup test exercises conflict detection, backups, repeated installation and rollback on a disposable directory. The recorder test runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.

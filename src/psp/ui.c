@@ -46,15 +46,20 @@ typedef enum {
     UI_OVERLAY_MENU,
     UI_OVERLAY_SETTINGS,
     UI_OVERLAY_STATS,
-    UI_OVERLAY_TRACKER,
     UI_OVERLAY_SAVE_ERROR
 } ui_overlay_t;
+
+enum { OVERVIEW, GRAPH, CALENDAR, RECORDS, HISTORY, TAB_COUNT, FEED_ROWS = 5 };
 
 typedef struct {
     int detail;
     size_t history_offset;
     size_t history_count;
     pspl_platform_t stats_filter;
+    activity_report report;
+    stats_period period;
+    int tab, month, rebuild, report_error, notice;
+    size_t feed_offset;
     ui_overlay_t overlay;
     size_t menu_selected;
     size_t settings_selected;
@@ -205,18 +210,35 @@ static void draw_header(const ui_state_t *state, int demo_mode, size_t count,
     pspl_gfx_fill_rect(right - 12, 12, 12, 2, COLOR_ACCENT);
     pspl_gfx_fill_rect(right - 12, 16, 8, 2, COLOR_ACCENT);
     pspl_gfx_fill_rect(right - 12, 20, 4, 2, COLOR_ACCENT);
-    if (tracker_state.failed || tracker_state.skipped) {
-        pspl_text_draw(left, 9, TR("! Tracker", "! Трекер"), 1, COLOR_ACCENT);
-    } else {
-        snprintf(text, sizeof(text), "%s%s%lu %s", mode, demo_mode ? "   " : "",
-                 (unsigned long)count, game_unit(count));
-        pspl_text_draw_clipped(left, 9, right - 20 - left, text, 1, COLOR_MUTED);
-    }
+    snprintf(text, sizeof(text), "%s%s%lu %s", mode, demo_mode ? "   " : "",
+             (unsigned long)count, game_unit(count));
+    pspl_text_draw_clipped(left, 9, right - 20 - left, text, 1, COLOR_MUTED);
 }
 
-static void draw_footer(void)
+static const char *import_notice(void)
+{
+    const tracker_status *t = &tracker_state;
+    if (t->failed) return TR("Import failed. Check free space and the backup.",
+                              "Ошибка импорта. Проверьте место на карте и копию базы.");
+    if (t->skipped) return TR("Damaged sessions kept in inbox. Check your card.",
+                               "Повреждённые сеансы оставлены в inbox. Проверьте карту.");
+    if (t->pending) return TR("Reopen the library to finish importing sessions.",
+                               "Откройте библиотеку ещё раз для завершения импорта.");
+    if (t->backup) return TR("Library loaded from backup. Check library.db.",
+                              "Загружена резервная копия. Проверьте library.db.");
+    if (!t->installed && t->xmb) return TR("Recording unavailable. Restore seplugins/pspltracker.prx.",
+                                            "Запись недоступна. Верните seplugins/pspltracker.prx.");
+    return NULL;
+}
+
+static void draw_footer(int notice)
 {
     footbar();
+    if (notice) {
+        pspl_gfx_fill_rect(0, 248, 4, 24, COLOR_ACCENT);
+        pspl_text_draw_clipped(13, 251, 455, import_notice(), 1, COLOR_TEXT);
+        return;
+    }
     prompt(11, CROSS, TR("Open", "Открыть"));
     key_hint(103, "SELECT", TR("View", "Вид"));
     key_hint(192, "START", TR("Sort", "Порядок"));
@@ -233,26 +255,26 @@ static void focus(float x, float y, float width, float height, int selected)
 static void draw_main_menu(const ui_state_t *state)
 {
     const char *items[] = {TR("Settings", "Настройки"), TR("Statistics", "Статистика"),
-                           TR("Tracker", "Трекер"), TR("Exit PSP Library", "Выйти из PSP Library")};
+                           TR("Exit PSP Library", "Выйти из PSP Library")};
     size_t i;
     pspl_gfx_fill_rect(0, 0, 480, 272, 0xAA000000U);
-    pspl_gfx_fill_rect(115, 24, 250, 224, COLOR_PANEL);
-    pspl_gfx_fill_rect(115, 24, 250, 2, COLOR_ACCENT);
-    mark(BOOKS, 134, 39);
-    pspl_text_draw(162, 35, TR("Menu", "Меню"), 2, COLOR_TEXT);
-    right_text(347, 41, "v1.4.2", 1, COLOR_MUTED);
-    for (i = 0; i < 4; ++i) {
+    pspl_gfx_fill_rect(115, 42, 250, 188, COLOR_PANEL);
+    pspl_gfx_fill_rect(115, 42, 250, 2, COLOR_ACCENT);
+    mark(BOOKS, 134, 57);
+    pspl_text_draw(162, 53, TR("Menu", "Меню"), 2, COLOR_TEXT);
+    right_text(347, 59, "v1.5", 1, COLOR_MUTED);
+    for (i = 0; i < 3; ++i) {
         int selected = i == state->menu_selected;
-        float y = 71 + i * 33;
+        float y = 89 + i * 33;
         focus(127, y, 226, 31, selected);
         pspl_text_draw(140, y + 7, items[i], 1, COLOR_TEXT);
         if (selected) right_text(343, y + 6, ">", 1, COLOR_ACCENT);
     }
-    pspl_gfx_fill_rect(127, 209, 226, 1, COLOR_BORDER);
-    mark(CROSS, 139, 223);
-    pspl_text_draw(157, 220, TR("Select", "Выбрать"), 1, COLOR_TEXT);
-    mark(CIRCLE, 262, 223);
-    pspl_text_draw(280, 220, TR("Close", "Закрыть"), 1, COLOR_TEXT);
+    pspl_gfx_fill_rect(127, 193, 226, 1, COLOR_BORDER);
+    mark(CROSS, 139, 207);
+    pspl_text_draw(157, 204, TR("Select", "Выбрать"), 1, COLOR_TEXT);
+    mark(CIRCLE, 262, 207);
+    pspl_text_draw(280, 204, TR("Close", "Закрыть"), 1, COLOR_TEXT);
 }
 
 static void draw_settings(const ui_state_t *state)
@@ -371,73 +393,258 @@ static void draw_stat(float x, float y, float width, const char *label, const ch
                            main ? COLOR_ACCENT : COLOR_TEXT);
 }
 
-static void draw_tracker(int demo_mode)
+static const char *month_label(int month, int full)
 {
-    const tracker_status *t = &tracker_state;
-    char value[16];
-    const char *message = demo_mode == 2 ? TR("Test mode skips imports. Remove test100.flag to resume.",
-        "Импорт отключён в тестовом режиме. Уберите test100.flag.") :
-        t->failed ? TR("Import failed. Check free space and the database backup.",
-                       "Ошибка импорта. Проверьте свободное место и резервную копию базы.") :
-        t->skipped ? TR("Damaged files were kept in the inbox.", "Повреждённые файлы оставлены в очереди.") :
-        t->pending ? TR("Open the library again to finish the import.", "Откройте библиотеку ещё раз для завершения импорта.") :
-        t->backup ? TR("Loaded the backup copy of your library.", "Загружена резервная копия библиотеки.") :
-        t->imported ? TR("New sessions saved.", "Новые сеансы сохранены.") :
-        TR("Open the library after playing to import your sessions.", "После игры откройте библиотеку для импорта сеансов.");
-    const char *found = TR("Found", "Найден"), *missing = TR("Missing", "Нет файла");
-    const char *unchecked = TR("Not checked", "Без проверки");
-    title_bar(TR("Tracker", "Трекер"));
-    right_text(466, 9, TR("Last import", "Последний импорт"), 1, COLOR_MUTED);
-    snprintf(value, sizeof(value), "%u", t->imported);
-    draw_stat(12, 45, 148, TR("Added", "Добавлено"), value, 1);
-    snprintf(value, sizeof(value), "%u", t->pending);
-    draw_stat(166, 45, 148, TR("Pending", "В очереди"), value, 0);
-    snprintf(value, sizeof(value), "%u", t->skipped);
-    draw_stat(320, 45, 148, TR("Damaged", "Повреждено"), value, 0);
-    pspl_text_draw_wrapped(15, 103, 449, message, 1, 2, COLOR_TEXT);
-    pspl_gfx_fill_rect(12, 143, 456, 1, COLOR_BORDER);
-    pspl_text_draw(15, 153, TR("Tracker file   GAME / POPS", "Файл трекера   GAME / POPS"), 1, COLOR_MUTED);
-    right_text(463, 153, demo_mode == 2 ? unchecked : t->installed ? found : missing, 1, COLOR_TEXT);
-    pspl_text_draw(15, 180, TR("XMB launcher file", "Файл запуска из XMB"), 1, COLOR_MUTED);
-    right_text(463, 180, demo_mode == 2 ? unchecked : t->xmb ? found : missing, 1, COLOR_TEXT);
-    pspl_text_draw(15, 217, TR("ROM tracking   FrogGBA and RetroArch", "Учёт ROM   FrogGBA и RetroArch"), 1, COLOR_ACCENT);
-    footbar();
-    prompt(12, CIRCLE, TR("Back", "Назад"));
+    static const char *const names[2][12] = {
+        {"January","February","March","April","May","June","July","August","September","October","November","December"},
+        {"Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"}
+    };
+    static const char *const short_names[2][12] = {
+        {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"},
+        {"Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"}
+    };
+    return full ? names[language == LANG_RU][month % 12] : short_names[language == LANG_RU][month % 12];
 }
 
-static void draw_statistics(const pspl_library_t *library, pspl_platform_t filter)
+static const char *weekday(int i)
 {
-    pspl_summary_t summary;
+    static const char *const days[2][7] = {
+        {"Mon","Tue","Wed","Thu","Fri","Sat","Sun"},
+        {"Пн","Вт","Ср","Чт","Пт","Сб","Вс"}
+    };
+    return days[language == LANG_RU][i % 7];
+}
+
+static void draw_overview(const pspl_summary_t *s)
+{
     char total[24], sessions[24], games[16];
     size_t i;
-    pspl_summarize(library, filter, &summary);
-    format_playtime(summary.seconds, total);
-    snprintf(sessions, sizeof(sessions), "%llu", (unsigned long long)summary.sessions);
-    snprintf(games, sizeof(games), "%lu", (unsigned long)summary.games);
-    title_bar(TR("Statistics", "Статистика"));
-    badge(468, 7, platform_label(pspl_platform_name(filter)));
-    draw_stat(12, 42, 183, TR("Play time", "Время в игре"), total, 1);
-    draw_stat(201, 42, 155, TR("Sessions", "Сеансы"), sessions, 0);
-    draw_stat(362, 42, 106, TR("Games", "Игры"), games, 0);
-    pspl_text_draw(14, 96, TR("Most played", "Больше всего времени"), 1, COLOR_MUTED);
-    if (!summary.top[0])
-        pspl_text_draw_centered(12, 147, 456, TR("No play time yet", "Пока нет данных"), 2, COLOR_TEXT);
-    for (i = 0; i < PSPL_TOP_GAMES && summary.top[i]; ++i) {
-        const pspl_game_t *game = summary.top[i];
-        float y = 117 + 25 * i;
-        float bar = 430.0f * game->total_seconds / summary.top[0]->total_seconds;
+    format_playtime(s->seconds, total);
+    snprintf(sessions, sizeof(sessions), "%llu", (unsigned long long)s->sessions);
+    snprintf(games, sizeof(games), "%lu", (unsigned long)s->games);
+    draw_stat(12, 72, 179, TR("Play time", "Время в игре"), total, 1);
+    draw_stat(197, 72, 138, TR("Sessions", "Сеансы"), sessions, 0);
+    draw_stat(341, 72, 127, TR("Games", "Игры"), games, 0);
+    if (!s->top[0])
+        pspl_text_draw_centered(12, 164, 456, TR("No play time yet", "Пока нет данных"), 2, COLOR_MUTED);
+    for (i = 0; i < PSPL_TOP_GAMES && s->top[i]; ++i) {
+        const pspl_game_t *g = s->top[i];
+        float y = 127 + 23 * i;
+        float bar = 430.0f * s->top_seconds[i] / s->top_seconds[0];
         char rank[2] = { (char)('1' + i), 0 };
-        format_playtime(game->total_seconds, total);
+        format_playtime(s->top_seconds[i], total);
         pspl_text_draw(14, y, rank, 1, COLOR_ACCENT);
-        pspl_text_draw_clipped(35, y, 270, game->title, 1, COLOR_TEXT);
-        pspl_text_draw_clipped(314, y, 55, platform_label(game->platform), 1, COLOR_MUTED);
+        pspl_text_draw_clipped(35, y, 261, g->title, 1, COLOR_TEXT);
+        pspl_text_draw_clipped(303, y, 53, platform_label(g->platform), 1, COLOR_MUTED);
         right_text(465, y, total, 1, COLOR_TEXT);
-        pspl_gfx_fill_rect(35, y + 18, 430, 3, COLOR_ACCENT_SOFT);
-        pspl_gfx_fill_rect(35, y + 18, bar < 1 ? 1 : bar, 3, COLOR_ACCENT);
+        pspl_gfx_fill_rect(35, y + 18, 430, 2, COLOR_ACCENT_SOFT);
+        pspl_gfx_fill_rect(35, y + 18, bar < 1 ? 1 : bar, 2, COLOR_ACCENT);
     }
+}
+
+static void draw_chart(const activity_report *a, stats_period period)
+{
+    unsigned i, peak = 0;
+    float step = 456.0f / a->bins;
+    char text[32];
+    for (i = 1; i < a->bins; ++i)
+        if (a->bars[i] > a->bars[peak]) peak = i;
+    format_playtime(a->seconds, text);
+    pspl_text_draw(15, 73, text, 2, COLOR_TEXT);
+    if (period == STATS_ALL && !a->year_step) {
+        snprintf(text, sizeof(text), "%d", a->first_year);
+        right_text(464, 78, text, 1, COLOR_MUTED);
+    }
+    pspl_gfx_fill_rect(12, 216, 456, 1, COLOR_BORDER);
+    for (i = 0; i < a->bins; ++i) {
+        float x = 12 + (i + 0.5f) * step;
+        int w = step > 60 ? 32 : (int)(step * 0.62f);
+        int h = (int)(91.0f * a->bars[i] / a->bars[peak]);
+        if (a->bars[i]) {
+            if (h < 3) h = 3;
+            pspl_gfx_fill_rect((int)x - w/2, 216 - h, w, h, COLOR_ACCENT);
+            if (i != peak) pspl_gfx_fill_rect((int)x - w/2, 216 - h, w, h, (COLOR_BG & 0xFFFFFFU) | 0x77000000U);
+        }
+        if (i == peak) {
+            float left;
+            format_playtime(a->bars[i], text);
+            left = x - ui_text_width(text, 1) / 2;
+            if (left < 12) left = 12;
+            if (left + ui_text_width(text, 1) > 468) left = 468 - ui_text_width(text, 1);
+            pspl_text_draw(left, 103, text, 1, COLOR_ACCENT);
+        }
+        if (period == STATS_WEEK)
+            snprintf(text, sizeof(text), "%s", weekday(a->weekday + 1 + (int)i));
+        else if (period == STATS_MONTH) {
+            if (i % 5 && i != a->bins - 1) continue;
+            if (i && i != a->bins - 1 && i + 2 >= a->bins) continue;
+            snprintf(text, sizeof(text), "%u", i + 1);
+        } else if (period == STATS_TODAY) {
+            if (i % 3) continue;
+            snprintf(text, sizeof(text), "%02u", i);
+        } else if (a->year_step) {
+            if (step < 36 && i % 2) continue;
+            snprintf(text, sizeof(text), "%d", a->first_year + (int)i * a->year_step);
+        } else {
+            snprintf(text, sizeof(text), "%s", month_label((int)i, 0));
+        }
+        pspl_text_draw_centered(x - 18, 221, 36, text, 1, i == peak ? COLOR_ACCENT : COLOR_MUTED);
+    }
+}
+
+static void draw_calendar(const activity_report *a)
+{
+    unsigned i;
+    char text[32];
+    for (i = 0; i < 7; ++i)
+        pspl_text_draw_centered(12 + i*40, 72, 36, weekday((int)i), 1, COLOR_MUTED);
+    for (i = 0; i < a->bins; ++i) {
+        unsigned cell = (unsigned)a->first_weekday + i;
+        int x = 12 + 40 * (cell % 7), y = 94 + 24 * (cell / 7);
+        uint32_t ink = COLOR_MUTED;
+        pspl_gfx_fill_rect(x, y, 36, 21, COLOR_ACCENT_SOFT);
+        if (a->bars[i]) {
+            float intensity = (float)a->bars[i] / a->best_seconds;
+            unsigned alpha = intensity > 0.65f ? 255 : intensity > 0.25f ? 185 : 115;
+            pspl_gfx_fill_rect(x, y, 36, 21, (alpha << 24) | (COLOR_ACCENT & 0xFFFFFFU));
+            ink = alpha < 150 ? COLOR_TEXT : pspl_theme_current()->accent_text;
+        }
+        snprintf(text, sizeof(text), "%u", i+1);
+        pspl_text_draw_centered(x, y + 2, 36, text, 1, ink);
+    }
+    pspl_gfx_fill_rect(307, 79, 1, 150, COLOR_BORDER);
+    format_playtime(a->seconds, text);
+    pspl_text_draw(326, 77, TR("Play time", "Время в игре"), 1, COLOR_MUTED);
+    pspl_text_draw_clipped(326, 94, 143, text, 2, COLOR_ACCENT);
+    pspl_text_draw(326, 131, TR("Active days", "Дней в игре"), 1, COLOR_MUTED);
+    snprintf(text, sizeof(text), "%u", a->days);
+    pspl_text_draw(326, 148, text, 2, COLOR_TEXT);
+    pspl_text_draw(326, 185, TR("Sessions", "Сеансы"), 1, COLOR_MUTED);
+    snprintf(text, sizeof(text), "%lu", (unsigned long)a->count);
+    pspl_text_draw(326, 202, text, 2, COLOR_TEXT);
+}
+
+static void draw_records(const activity_report *a)
+{
+    const activity_row *longest = &a->rows[a->longest];
+    const char *labels[] = {TR("Longest session", "Самый долгий сеанс"),
+        TR("Most active day", "Самый активный день"), TR("Longest streak", "Дней подряд")};
+    char value[24], date[16];
+    int i;
+    for (i = 0; i < 3; ++i) {
+        float y = 75 + i*56;
+        if (i == 0) format_playtime(longest->session->duration_seconds, value);
+        else if (i == 1) format_playtime(a->best_seconds, value);
+        else snprintf(value, sizeof(value), "%u", a->streak);
+        pspl_text_draw(16, y, labels[i], 1, COLOR_MUTED);
+        if (!i) pspl_text_draw_clipped(16, y + 20, 295, longest->game->title, 1, COLOR_TEXT);
+        else {
+            format_date(i == 1 ? a->best_day : a->streak_end, date);
+            pspl_text_draw(16, y + 20, date, 1, COLOR_TEXT);
+        }
+        right_text(463, y + 5, value, 2, COLOR_ACCENT);
+        if (i < 2) pspl_gfx_fill_rect(16, y + 45, 448, 1, COLOR_BORDER);
+    }
+}
+
+static void draw_feed(const activity_report *a, size_t offset)
+{
+    size_t i;
+    char text[32];
+    pspl_text_draw(14, 70, TR("Recent sessions", "Последние сеансы"), 1, COLOR_MUTED);
+    snprintf(text, sizeof(text), "%lu/%lu", (unsigned long)(offset / FEED_ROWS + 1),
+             (unsigned long)((a->count - 1) / FEED_ROWS + 1));
+    right_text(464, 70, text, 1, COLOR_MUTED);
+    for (i = 0; i < FEED_ROWS && offset + i < a->count; ++i) {
+        const activity_row *r = a->rows + offset + i;
+        time_t start = (time_t)r->session->started_at;
+        struct tm *d = localtime(&start);
+        float y = 95 + 30*i;
+        if (!d || !strftime(text, sizeof(text), TR("%d/%m/%y  %H:%M", "%d.%m.%y  %H:%M"), d)) strcpy(text, "--");
+        pspl_text_draw(14, y, text, 1, COLOR_MUTED);
+        pspl_text_draw_clipped(120, y, 186, r->game->title, 1, COLOR_TEXT);
+        pspl_text_draw_clipped(313, y, 51, platform_label(r->game->platform), 1, COLOR_ACCENT);
+        format_playtime(r->session->duration_seconds, text);
+        right_text(465, y, text, 1, COLOR_TEXT);
+        if (i + 1 < FEED_ROWS && offset + i + 1 < a->count)
+            pspl_gfx_fill_rect(14, y + 23, 451, 1, COLOR_BORDER);
+    }
+}
+
+static void draw_statistics(const ui_state_t *state)
+{
+    const char *tabs[] = {TR("Overview","Обзор"), TR("Chart","График"), TR("Calendar","Календарь"),
+                          TR("Records","Рекорды"), TR("History","История")};
+    const char *periods[] = {TR("All time","Всё время"), TR("Last 7 days","7 дней"),
+                             TR("This month","Этот месяц"), TR("This year","Этот год"), TR("Today","Сегодня")};
+    const activity_report *a = &state->report;
+    int i, calendar = state->tab == CALENDAR;
+    char label[48];
+    float right;
+    title_bar(TR("Statistics", "Статистика"));
+    right = badge(468, 7, platform_label(pspl_platform_name(state->stats_filter))) - 14;
+    if (calendar) {
+        snprintf(label, sizeof(label), "%s %d", month_label(state->month, 1), state->month / 12);
+        right_text(right, 9, label, 1, COLOR_TEXT);
+    } else right_text(right, 9, periods[state->period], 1, COLOR_TEXT);
+    pspl_gfx_fill_rect(0, 62, 480, 1, COLOR_BORDER);
+    for (i = 0; i < TAB_COUNT; ++i) {
+        int x = 5 + i * 94;
+        pspl_text_draw_centered(x, 40, 94, tabs[i], 1, i == state->tab ? COLOR_ACCENT : COLOR_MUTED);
+        if (i == state->tab) pspl_gfx_fill_rect(x + 10, 61, 74, 2, COLOR_ACCENT);
+    }
+    if (state->report_error)
+        pspl_text_draw_centered(0, 138, 480, TR("Not enough memory", "Недостаточно памяти"), 2, COLOR_TEXT);
+    else if (state->tab == OVERVIEW) draw_overview(&a->totals);
+    else if (calendar) draw_calendar(a);
+    else if (!a->count)
+        pspl_text_draw_centered(0, 138, 480, TR("No sessions in this period", "За этот период сеансов нет"), 2, COLOR_MUTED);
+    else if (state->tab == GRAPH) draw_chart(a, state->period);
+    else if (state->tab == RECORDS) draw_records(a);
+    else draw_feed(a, state->feed_offset);
     footbar();
-    prompt(12, CIRCLE, TR("Back", "Назад"));
-    key_hint(363, "L/R", TR("Platform", "Платформа"));
+    prompt(11, CIRCLE, TR("Back", "Назад"));
+    key_hint(92, "< >", TR("Tab", "Раздел"));
+    if (!calendar) prompt(187, SQUARE, TR("Period","Период"));
+    if (calendar || (state->tab == HISTORY && a->count > FEED_ROWS)) {
+        int x = calendar ? 186 : 273;
+        for (i = 0; i < 4; ++i) {
+            pspl_gfx_fill_rect(x+4-i, 254+i, 2+i*2, 1, COLOR_ACCENT);
+            pspl_gfx_fill_rect(x+4-i, 264-i, 2+i*2, 1, COLOR_ACCENT);
+        }
+        pspl_text_draw(x+15, 251, calendar ? TR("Month","Месяц") : TR("Page","Стр."), 1, COLOR_TEXT);
+    }
+    key_hint(371, "L/R", TR("Filter", "Фильтр"));
+}
+
+static int stats_input(ui_state_t *state, unsigned pressed, unsigned direction)
+{
+    if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
+        int step = pressed & PSP_CTRL_LTRIGGER ? -1 : 1;
+        state->stats_filter = (pspl_platform_t)(((int)state->stats_filter + step + PSPL_PLATFORM_OTHER + 1)
+                                               % (PSPL_PLATFORM_OTHER + 1));
+        state->rebuild = 1;
+    } else if (direction & (PSPL_NAV_LEFT | PSPL_NAV_RIGHT)) {
+        int old = state->tab;
+        int step = direction & PSPL_NAV_LEFT ? -1 : 1;
+        state->tab = (old + step + TAB_COUNT) % TAB_COUNT;
+        if (old == CALENDAR || state->tab == CALENDAR) state->rebuild = 1;
+    } else if (state->tab == CALENDAR) {
+        if ((direction & PSPL_NAV_UP) && state->month > 1970 * 12) --state->month;
+        else if ((direction & PSPL_NAV_DOWN) && state->month < stats_month(pspl_library_now())) ++state->month;
+        else return 0;
+        state->rebuild = 1;
+    } else if (pressed & PSP_CTRL_SQUARE) {
+        state->period = (stats_period)((state->period + 1) % STATS_PERIODS);
+        state->rebuild = 1;
+    } else if (state->tab == HISTORY) {
+        if ((direction & PSPL_NAV_UP) && state->feed_offset) state->feed_offset -= FEED_ROWS;
+        else if ((direction & PSPL_NAV_DOWN) && state->feed_offset + FEED_ROWS < state->report.count)
+            state->feed_offset += FEED_ROWS;
+        else return 0;
+    } else return 0;
+    if (state->rebuild) state->feed_offset = 0;
+    return 1;
 }
 
 static void draw_detail(const pspl_library_t *library, ui_state_t *state,
@@ -600,6 +807,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                    system == PSP_SYSTEMPARAM_LANGUAGE_RUSSIAN ? LANG_RU : LANG_EN;
     }
     state.saved_language = language;
+    state.notice = demo_mode != 2 && import_notice() != NULL;
     pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
     state.preview_theme = state.saved_theme;
     pspl_navigation_repeat_init(&repeat);
@@ -632,12 +840,17 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
         pages = count == 0 ? 1U : ((size_t)count + visible - 1U) / visible;
         page = count == 0 ? 1U : state.navigation.selected / visible + 1U;
         if (dirty) {
+            if (state.overlay == UI_OVERLAY_STATS && state.rebuild) {
+                stats_period period = state.tab == CALENDAR ? STATS_MONTH : state.period;
+                state.report_error = activity_build(library, state.stats_filter, period, pspl_library_now(),
+                    state.tab == CALENDAR ? state.month : 0, &state.report) != 0;
+                state.rebuild = 0;
+            }
             pspl_image_cache_begin_frame(&images);
             if (pspl_gfx_begin(&gfx) != 0) break;
             pspl_gfx_clear(COLOR_BG);
             if (state.overlay == UI_OVERLAY_SETTINGS) draw_settings(&state);
-            else if (state.overlay == UI_OVERLAY_STATS) draw_statistics(library, state.stats_filter);
-            else if (state.overlay == UI_OVERLAY_TRACKER) draw_tracker(demo_mode);
+            else if (state.overlay == UI_OVERLAY_STATS) draw_statistics(&state);
             else if (state.overlay == UI_OVERLAY_SAVE_ERROR) {
                 pspl_text_draw_centered(10, 106, 460, TR("Could not save", "Не удалось сохранить"), 2, COLOR_TEXT);
                 pspl_text_draw_centered(10, 146, 460, TR("Check Memory Stick    O Back", "Проверьте карту памяти    O Назад"), 1, COLOR_ACCENT);
@@ -647,7 +860,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                     draw_header(&state, demo_mode, (size_t)count, page, pages);
                     if (state.navigation.grid) draw_grid(library, &state, indices, (size_t)count, &images);
                     else draw_list(library, &state, indices, (size_t)count, &images);
-                    draw_footer();
+                    draw_footer(state.notice);
                 }
                 if (state.overlay == UI_OVERLAY_MENU) draw_main_menu(&state);
             }
@@ -669,6 +882,10 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             continue;
         }
         pressed = pad.Buttons & ~previous_buttons;
+        if (state.notice && pressed) {
+            state.notice = 0;
+            dirty = 1;
+        }
         previous_buttons = pad.Buttons;
         direction = pspl_navigation_repeat(&repeat, navigation_direction(pad.Buttons), input_time_us());
 
@@ -682,25 +899,18 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                     language = state.saved_language;
                     pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
                 }
+                if (state.overlay == UI_OVERLAY_STATS) activity_free(&state.report);
                 state.overlay = UI_OVERLAY_NONE;
             }
             dirty = 1;
         } else if (state.overlay == UI_OVERLAY_STATS) {
             view_changed = pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER);
-            if (pressed & PSP_CTRL_LTRIGGER) {
-                state.stats_filter = state.stats_filter == PSPL_PLATFORM_ALL
-                    ? PSPL_PLATFORM_OTHER : state.stats_filter - 1;
-                dirty = 1;
-            } else if (pressed & PSP_CTRL_RTRIGGER) {
-                state.stats_filter = state.stats_filter == PSPL_PLATFORM_OTHER
-                    ? PSPL_PLATFORM_ALL : state.stats_filter + 1;
-                dirty = 1;
-            }
+            dirty = stats_input(&state, pressed, direction);
         } else if (state.overlay == UI_OVERLAY_MENU) {
             if ((direction & PSPL_NAV_UP) && state.menu_selected > 0) {
                 --state.menu_selected;
                 dirty = 1;
-            } else if ((direction & PSPL_NAV_DOWN) && state.menu_selected < 3) {
+            } else if ((direction & PSPL_NAV_DOWN) && state.menu_selected < 2) {
                 ++state.menu_selected;
                 dirty = 1;
             }
@@ -712,8 +922,10 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                     state.overlay = UI_OVERLAY_SETTINGS;
                 } else if (state.menu_selected == 1) {
                     state.overlay = UI_OVERLAY_STATS;
-                } else if (state.menu_selected == 2) {
-                    state.overlay = UI_OVERLAY_TRACKER;
+                    state.tab = OVERVIEW;
+                    state.month = stats_month(pspl_library_now());
+                    state.feed_offset = 0;
+                    state.rebuild = 1;
                 } else break;
                 dirty = 1;
             }
@@ -759,7 +971,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                 }
                 dirty = 1;
             }
-        } else if (state.overlay == UI_OVERLAY_SAVE_ERROR || state.overlay == UI_OVERLAY_TRACKER) {
+        } else if (state.overlay == UI_OVERLAY_SAVE_ERROR) {
             /* Only dismiss buttons handled above are active. */
         } else if ((pressed & PSP_CTRL_SQUARE) && demo_mode && count) {
             pspl_game_t *game = &library->games[indices[state.navigation.selected]];
@@ -807,10 +1019,14 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
         /* HOME can exit without another iteration. Save only explicit changes,
            outside GU drawing, and keep TEST 100 isolated. */
         if (view_changed && demo_mode != 2 &&
-            view_save(VIEW_PATH, &state.navigation, state.stats_filter) != 0)
+            view_save(VIEW_PATH, &state.navigation, state.stats_filter) != 0) {
+            activity_free(&state.report);
             state.overlay = UI_OVERLAY_SAVE_ERROR;
+            dirty = 1;
+        }
         sceKernelDelayThread(16000);
     }
+    activity_free(&state.report);
     free(indices);
     pspl_image_cache_free(&images);
     pspl_text_shutdown();

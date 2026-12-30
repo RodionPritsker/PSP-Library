@@ -90,7 +90,7 @@ def check(root, output, harness):
     (media / "EBOOT.PBP").unlink()
     with launch(root, output, "import") as (shot, press, command):
         grid = shot("imported")
-        shot("tracker-status", "triangle down down cross")
+        shot("tracker-history", "triangle down cross left")
         assert user.exists(), "No library after import"
         data = database(user)
         assert b"GAMES 2\n" in data and b"SESSIONS 2\n" in data, data
@@ -119,13 +119,13 @@ def check(root, output, harness):
     flag = save / "test100.flag"
     flag.touch()
     with launch(root, output, "isolated") as (shot, press, command):
-        shot("isolated", "triangle down down cross")
+        shot("isolated")
         assert database(user) == data and torn.exists() and (save / "test100.db").is_file()
     flag.unlink()
     blocked = save / "library.db.tmp"
     blocked.mkdir()
     with launch(root, output, "blocked") as (shot, press, command):
-        shot("blocked", "triangle down down cross")
+        shot("blocked")
         assert database(user) == data and torn.exists()
     blocked.rmdir()
     with launch(root, output, "retry") as (shot, press, command):
@@ -142,11 +142,18 @@ def check(root, output, harness):
     broken = queue / f"{start+1:08X}.run"
     broken.write_bytes(bytes(1024))
     with launch(root, output, "backup") as (shot, press, command):
-        shot("backup", "triangle down down cross")
+        shot("backup")
         assert database(user) == recovered and not torn.exists()
         assert broken.read_bytes() == bytes(1024)
         assert (save / "library.db.bad").read_bytes() == b"damaged primary"
         assert database(save / "library.db.bak") == data
+    broken.unlink()
+    (root / "memstick/seplugins/pspltracker.prx").unlink()
+    with launch(root, output, "missing-plugin") as (shot, press, command):
+        notice = shot("missing-plugin")
+        normal = shot("dismissed", "square")
+        assert notice != normal and notice[:480*247*3] == normal[:480*247*3]
+        assert database(user) == recovered
     print("Capture harness and PSP Library import checks passed")
 
 
