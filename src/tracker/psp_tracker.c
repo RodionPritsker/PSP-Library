@@ -46,7 +46,8 @@ void apply_rom_catalog(pspl_library_t *lib, const char *path)
             strspn(code+2, "0123456789ABCDEF") != 8) continue;
         *code = 0;
         p = pspl_platform_from_name(line);
-        *code++ = ':';
+        *code = ':';
+        ++code;
         if (p < PSPL_PLATFORM_GBA || p > PSPL_PLATFORM_SNES ||
             pspl_make_game_id(p, line, id) != 0) continue;
         g = pspl_library_find_game(lib, id);

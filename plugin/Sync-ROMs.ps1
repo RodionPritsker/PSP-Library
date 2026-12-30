@@ -1,7 +1,8 @@
 # Windows PowerShell 5.1+. Run from the card root. No ROM bytes are uploaded.
 [CmdletBinding()]
-param([string]$Root = $PSScriptRoot, [string]$RomFolder, [switch]$NoPause)
+param([string]$Root, [string]$RomFolder, [switch]$NoPause)
 $ErrorActionPreference = 'Stop'
+if (!$Root) { $Root = $PSScriptRoot }
 $Root = (Resolve-Path -LiteralPath $Root).Path
 if (!$RomFolder) { $RomFolder = $Root }
 $save = Join-Path $Root 'PSP\SAVEDATA\PSPLIBRARY'
@@ -110,7 +111,10 @@ function Sync-Rom([IO.FileInfo]$File, [string]$Platform) {
     $cover = Join-Path $icons "$Platform-$id.png"
     if ($entries[$key] -and [IO.File]::Exists($cover)) { return }
     $db = Get-RomCatalog $Platform
-    $sha = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1).Hash
+    $stream = $File.OpenRead()
+    $hasher = [Security.Cryptography.SHA1]::Create()
+    try { $sha = [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-','') }
+    finally { $stream.Dispose(); $hasher.Dispose() }
     $name = $db.hash[$sha]
     # Fan translations often keep the four-byte cartridge serial.
     if (!$name -and $Platform -eq 'GBA' -and $sample.Length -ge 180) {
@@ -148,7 +152,8 @@ try {
             $entries[$Matches[1]] = $Matches[2]
         }
     }
-    Get-ChildItem -LiteralPath $RomFolder -Recurse -File | Where-Object { $types.ContainsKey($_.Extension) } |
+    Get-ChildItem -LiteralPath $RomFolder -Recurse -File -ErrorAction Continue |
+        Where-Object { $types.ContainsKey($_.Extension) -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
         ForEach-Object {
             try { Sync-Rom $_ $types[$_.Extension] }
             catch { Write-Warning $_.Exception.Message }

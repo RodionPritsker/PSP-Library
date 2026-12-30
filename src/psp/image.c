@@ -286,7 +286,8 @@ int pspl_image_cache_load_path(pspl_image_cache_t *cache, const char *path)
 int artwork_uses_wide_layout(pspl_image_cache_t *cache, const char *path)
 {
     pspl_image_entry_t *entry = cache_find(cache, path);
-    return !entry || entry->failed || !entry->pixels || entry->image_width > entry->image_height;
+    /* Square cartridge boxes keep the same title position as a missing icon. */
+    return !entry || entry->failed || !entry->pixels || entry->image_width >= entry->image_height;
 }
 
 static void image_draw_path_mode(pspl_image_cache_t *cache, const char *path,
