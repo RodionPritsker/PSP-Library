@@ -40,7 +40,7 @@ static void placeholder(const char *label, float x, float y, float width, float 
     float cx = x + (int)(width / 2), cy = y + (int)(height / 2);
     int i;
     pspl_gfx_fill_rect(x, y, width, height, t->surface_secondary);
-    if (compact || width < 46 || height < 56) {
+    if (compact || width < 46 || height < 46) {
         if (width < 18 || height < 18) return;
         pspl_gfx_fill_rect(cx - 7, cy - 8, 14, 16, t->secondary_text);
         pspl_gfx_fill_rect(cx - 5, cy - 6, 10, 7, t->surface);
@@ -110,7 +110,7 @@ static int load_png(const char *path, pspl_image_entry_t *entry)
     int target_height;
     int texture_width;
     int texture_height;
-    int y;
+    int passes;
 
     file = fopen(path, "rb");
     if (file == NULL) return -1;
@@ -122,8 +122,7 @@ static int load_png(const char *path, pspl_image_entry_t *entry)
     png_read_info(png, info);
     png_get_IHDR(png, info, &source_width, &source_height, &bit_depth,
                  &color_type, NULL, NULL, NULL);
-    if (source_width == 0 || source_height == 0 || source_width > 2048 || source_height > 2048 ||
-        png_get_interlace_type(png, info) != PNG_INTERLACE_NONE)
+    if (source_width == 0 || source_height == 0 || source_width > 2048 || source_height > 2048)
         goto fail;
     if (bit_depth == 16) png_set_strip_16(png);
     if (color_type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png);
@@ -132,6 +131,7 @@ static int load_png(const char *path, pspl_image_entry_t *entry)
     else if (!(color_type & PNG_COLOR_MASK_ALPHA)) png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
     if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA)
         png_set_gray_to_rgb(png);
+    passes = png_set_interlace_handling(png);
     png_read_update_info(png, info);
     rowbytes = (int)png_get_rowbytes(png, info);
     if (rowbytes != (int)source_width * 4) goto fail;
@@ -155,18 +155,22 @@ static int load_png(const char *path, pspl_image_entry_t *entry)
         pixels = (unsigned char *)memalign(16, pixel_bytes);
         if (pixels != NULL) memset(pixels, 0, pixel_bytes);
     }
-    row = (unsigned char *)malloc((size_t)rowbytes);
+    row = (unsigned char *)calloc(1, (size_t)rowbytes);
     if (pixels == NULL || row == NULL) goto fail;
-    for (y = 0; y < height; ++y) {
-        int target_y = y * target_height / height;
-        int x;
-        png_read_row(png, row, NULL);
-        if (y > 0 && (y - 1) * target_height / height == target_y) continue;
-        for (x = 0; x < target_width; ++x) {
-            int source_x = x * width / target_width;
-            unsigned char *destination = pixels + ((size_t)target_y * texture_width + x) * 4U;
-            const unsigned char *origin = row + source_x * 4;
-            memcpy(destination, origin, 4);
+    /* Adam7 fills only part of each expanded row per pass. Copy just those
+       samples into the final texture so we can reuse one scanline. */
+    for (int pass = 0; pass < passes; ++pass) {
+        for (int y = 0; y < height; ++y) {
+            int target_y = y * target_height / height;
+            png_read_row(png, row, NULL);
+            if (passes > 1 && !PNG_ROW_IN_INTERLACE_PASS(y, pass)) continue;
+            if (y > 0 && (y - 1) * target_height / height == target_y) continue;
+            for (int x = 0; x < target_width; ++x) {
+                int source_x = x * width / target_width;
+                if (passes > 1 && !PNG_COL_IN_INTERLACE_PASS(source_x, pass)) continue;
+                unsigned char *destination = pixels + ((size_t)target_y * texture_width + x) * 4U;
+                memcpy(destination, row + source_x * 4, 4);
+            }
         }
     }
     png_read_end(png, NULL);
@@ -279,10 +283,10 @@ int pspl_image_cache_load_path(pspl_image_cache_t *cache, const char *path)
     return cache_entry(cache, path) != NULL ? 1 : 0;
 }
 
-int artwork_is_wide(pspl_image_cache_t *cache, const char *path)
+int artwork_uses_wide_layout(pspl_image_cache_t *cache, const char *path)
 {
     pspl_image_entry_t *entry = cache_find(cache, path);
-    return entry && entry->pixels && !entry->failed && entry->image_width > entry->image_height;
+    return !entry || entry->failed || !entry->pixels || entry->image_width > entry->image_height;
 }
 
 static void image_draw_path_mode(pspl_image_cache_t *cache, const char *path,

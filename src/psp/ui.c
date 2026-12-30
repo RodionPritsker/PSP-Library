@@ -239,7 +239,7 @@ static void draw_main_menu(const ui_state_t *state)
     pspl_gfx_fill_rect(115, 24, 250, 2, COLOR_ACCENT);
     mark(BOOKS, 134, 39);
     pspl_text_draw(162, 35, TR("Menu", "Меню"), 2, COLOR_TEXT);
-    right_text(347, 41, "v1.3.1", 1, COLOR_MUTED);
+    right_text(347, 41, "v1.3.2", 1, COLOR_MUTED);
     for (i = 0; i < 4; ++i) {
         int selected = i == state->menu_selected;
         float y = 71 + i * 33;
@@ -267,7 +267,7 @@ static void draw_settings(const ui_state_t *state)
         accents[language == LANG_RU][state->preview_theme.accent]};
     size_t i;
     title_bar(TR("Settings", "Настройки"));
-    right_text(466, 9, "PSP Library   v1.3.1", 1, COLOR_MUTED);
+    right_text(466, 9, "PSP Library   v1.3.2", 1, COLOR_MUTED);
     for (i = 0; i < 5; ++i) {
         float y = 45 + i * 36 + (i >= 3 ? 15 : 0);
         int selected = i == state->settings_selected;
@@ -321,8 +321,8 @@ static void draw_grid(const pspl_library_t *library, const ui_state_t *state,
         format_playtime(game->total_seconds, duration);
         pspl_gfx_fill_rect(x, y, 148, 95, selected ? COLOR_SELECTED : COLOR_PANEL);
         if (selected) pspl_gfx_rect(x - 2, y - 2, 152, 99, COLOR_SELECTED_BORDER, 2);
-        if (artwork_is_wide(images, game->cover_path)) {
-            /* PSP ICON0 ribbons have room for a full-width title below. */
+        if (artwork_uses_wide_layout(images, game->cover_path)) {
+            /* Keep the same title position for landscape art and placeholders. */
             float info = ui_text_width(duration, 1);
             float name = ui_text_width(platform, 1);
             if (info < name) info = name;
@@ -445,7 +445,7 @@ static void draw_detail(const pspl_library_t *library, ui_state_t *state,
     const pspl_game_t *game = &library->games[indices[state->navigation.selected]];
     const pspl_session_t *rows[PSPL_HISTORY_ROWS] = { NULL };
     char duration[24], date[16], sessions[16], page[32];
-    int wide = artwork_is_wide(images, game->cover_path);
+    int wide = artwork_uses_wide_layout(images, game->cover_path);
     float title_width = 383;
     float title_y = ui_text_width(game->title, 2) <= title_width ? 13 : 1;
     size_t i;

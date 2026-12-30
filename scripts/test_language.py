@@ -10,7 +10,7 @@ import zlib
 from test_ppsspp import launch
 
 
-def prepare(save):
+def landscape_png(interlaced):
     # Synthetic 144x80 PSP landscape to exercise the ICON0 aspect ratio.
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
@@ -23,11 +23,19 @@ def prepare(save):
         if (x-90)**2 + (y-31)**2 < 17**2:
             return bytes((255, 219, 135))
         return bytes((42 + min(y*4, 210), 63 + min(y*2, 118), 133 + y//4))
-    raw = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(144)) for y in range(80))
-    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 144, 80, 8, 2, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    # Encode the same pixels in plain scanlines and in the seven Adam7 passes.
+    passes = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+              (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)] if interlaced else [(0, 0, 1, 1)]
+    raw = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(x0, 144, dx))
+                   for x0, y0, dx, dy in passes for y in range(y0, 80, dy))
+    header = struct.pack(">IIBBBBB", 144, 80, 8, 2, 0, 0, int(interlaced))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def prepare(save):
     (save / "icons").mkdir()
-    (save / "icons/landscape.png").write_bytes(png)
+    (save / "icons/landscape.png").write_bytes(landscape_png(False))
     start = 1735689600
     names = [("Alpine Echo: The Northern Expedition", "PSP", "ms0:/PSP/SAVEDATA/PSPLIBRARY/icons/landscape.png"),
              ("Aurora Quest", "PS1", "covers/aurora-quest.png"),
@@ -66,7 +74,7 @@ def run(root, output):
         ru = shot("ru-grid", "cross")
         assert ru != en and config.read_bytes() == legacy + b"language=ru\n", config.read_bytes()
         shot("ru-list", "select")
-        shot("ru-wide", "select cross")
+        wide = shot("ru-wide", "select cross")
         shot("ru-earlier", "right")
         shot("ru-portrait", "circle right cross")
         shot("ru-menu", "triangle")
@@ -75,8 +83,12 @@ def run(root, output):
         shot("ru-empty", "circle circle ltrigger")
         shot("ru-light", "rtrigger triangle cross down right down right")
         shot("ru-cancel", "triangle")
+    icon = save / "icons/landscape.png"
+    icon.write_bytes(landscape_png(True))
     with launch(root, output, "restart") as (shot, press, command):
         assert shot("ru-restart") == ru
+        assert shot("ru-adam7", "cross") == wide
+        press("circle")
         temp = save / "config.ini.tmp"
         temp.mkdir()
         shot("save-error", "triangle cross down down down cross")
@@ -91,6 +103,19 @@ def run(root, output):
     with launch(root, output, "auto", system_language=8) as (shot, press, command):
         assert shot("auto-ru") == ru
         assert config.read_bytes() == legacy
+    # Only the landscape rectangle should change when the preview disappears.
+    icon.unlink()
+    with launch(root, output, "missing") as (shot, press, command):
+        blank = shot("ru-missing")
+        assert blank != ru
+        for y in range(272):
+            start = y * 480 * 3
+            left, right = (14, 111) if 47 <= y < 100 else (0, 0)
+            assert blank[start:start+left*3] == ru[start:start+left*3]
+            assert blank[start+right*3:start+480*3] == ru[start+right*3:start+480*3]
+    icon.write_bytes(landscape_png(True)[:80])
+    with launch(root, output, "truncated") as (shot, press, command):
+        assert shot("ru-truncated") == blank
     assert db.read_bytes() == fixture
     print("Bilingual checks passed")
 
