@@ -28,7 +28,7 @@
 #include "pspdefs.h"
 #include "menu.h"
 
-PSP_MODULE_INFO("PSPLibraryXMB", 0x0807, 1, 3);
+PSP_MODULE_INFO("PSPLibraryXMB", 0x0807, 1, 31);
 
 extern int sctrlKernelLoadExecVSHMs2(const char *, struct SceKernelLoadExecVSHParam *);
 extern void ClearCaches(void);

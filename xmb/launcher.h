@@ -78,6 +78,12 @@ static MenuItem *restore(u32 arg, int column, MenuItem *item)
 
 static int open_library(int action, int arg)
 {
+    /* LoadExec passes this block to vshmain when the app exits. Request
+       PRO's menu return only for this launch, leaving cold boot alone.
+       Keep the whole block alive outside the VSH action thread's stack. */
+    static u32 menu_return[1024 / sizeof(u32)] = {
+        [0] = sizeof(menu_return), [1] = 0x20, [16] = 1
+    };
     struct SceKernelLoadExecVSHParam p = {0};
     const char *path;
     if (!is_library(action, arg)) return execute(action, arg);
@@ -88,5 +94,7 @@ static int open_library(int action, int arg)
     while (path[p.args - 1]) ++p.args;
     p.argp = (void *)path;
     p.key = "game";
+    p.vshmain_args_size = sizeof(menu_return);
+    p.vshmain_args = menu_return;
     return sctrlKernelLoadExecVSHMs2(path, &p);
 }

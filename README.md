@@ -1,6 +1,6 @@
-# PSP Library v1.3
+# PSP Library v1.3.1
 
-An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. v1.3 keeps a distinct launcher identity on return from Saved Data and the game list. It generates an original four-tile icon with an amber accent inside the PRX. The previous shortcut was seen on the owner's Street. The v1.3 return behavior and artwork require a separate hardware check.
+An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. v1.3 keeps a distinct launcher identity on return from Saved Data and the game list. It generates an original four-tile icon with an amber accent inside the PRX. On the owner's Street the v1.3 shortcut showed the Sony startup screen when exiting. Version 1.3.1 passes an explicit return block to LoadExec for this shortcut only. Verify the transition on the console after a full restart, both with the regular launcher and after selecting option 3.
 
 The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
@@ -193,11 +193,11 @@ Run with a trusted package, a desktop session and PPSSPP for Windows (tested wit
 
 ```powershell
 python -m pip install websocket-client Pillow
-python scripts/test_language.py D:/PPSSPP release/v1.3/psp-library-street-6.60.zip build/language-check
-python scripts/test_ppsspp.py D:/PPSSPP release/v1.3/psp-library-ppsspp.zip build/ppsspp-check
-python scripts/test_tracker.py D:/PPSSPP release/v1.3/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
-python scripts/test_rom.py D:/PPSSPP release/v1.3/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
-./scripts/test_setup.ps1 -Zip release/v1.3/psp-library-street-6.60.zip
+python scripts/test_language.py D:/PPSSPP release/v1.3.1/psp-library-street-6.60.zip build/language-check
+python scripts/test_ppsspp.py D:/PPSSPP release/v1.3.1/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_tracker.py D:/PPSSPP release/v1.3.1/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
+python scripts/test_rom.py D:/PPSSPP release/v1.3.1/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
+./scripts/test_setup.ps1 -Zip release/v1.3.1/psp-library-street-6.60.zip
 ```
 
 The ROM test replays emulator file events and boots the moved EBOOT. The setup test exercises conflict detection, backups, repeated installation and rollback on a disposable directory. The recorder test runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.

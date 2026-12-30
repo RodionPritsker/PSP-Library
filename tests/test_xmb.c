@@ -5,7 +5,13 @@
 #include "../xmb/menu.h"
 typedef uint32_t u32;
 typedef struct { int st_size; } SceIoStat;
-struct SceKernelLoadExecVSHParam { unsigned size, args; void *argp; char *key; };
+struct SceKernelLoadExecVSHParam {
+    unsigned size, args;
+    void *argp;
+    const char *key;
+    u32 vshmain_args_size;
+    void *vshmain_args;
+};
 static int direct, normal, loads, folder;
 static int sceIoGetstat(const char *p, SceIoStat *st)
 {
@@ -18,6 +24,11 @@ static int sctrlKernelLoadExecVSHMs2(const char *file, struct SceKernelLoadExecV
     assert(p->size == sizeof(*p) && p->args == strlen(file) + 1);
     assert(same(p->key, "game") && p->argp == file);
     assert(same(file, direct ? LIBRARY_PATH : STANDARD_PATH));
+    const u32 *ret = p->vshmain_args;
+    assert(ret && p->vshmain_args_size == 1024);
+    assert(ret[0] == 1024 && ret[1] == 0x20 && ret[16] == 1);
+    for (unsigned i = 2; i < 256; ++i)
+        if (i != 16) assert(ret[i] == 0);
     loads++;
     return 0;
 }
@@ -167,6 +178,6 @@ int main(void)
     }
     direct = 0;
     assert(!open_library(15,LIBRARY_ACTION) && loads == 2);
-    puts("XMB native GIM/notification isolation, 128 clean returns, columns 5/4/3/2, focus, re-add, launch, fallback and native action OK");
+    puts("XMB VSH return parameters for both launch paths, GIM isolation, 128 menu restores, columns 5/4/3/2, focus, re-add, fallback and native action OK");
     return 0;
 }
