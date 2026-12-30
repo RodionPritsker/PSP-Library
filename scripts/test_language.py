@@ -105,7 +105,7 @@ def run(root, output):
         assert config.read_bytes() == legacy
     # Only the landscape rectangle should change when the preview disappears.
     icon.unlink()
-    with launch(root, output, "missing") as (shot, press, command):
+    with launch(root, output, "missing", system_language=8) as (shot, press, command):
         blank = shot("ru-missing")
         assert blank != ru
         for y in range(272):
@@ -114,7 +114,7 @@ def run(root, output):
             assert blank[start:start+left*3] == ru[start:start+left*3]
             assert blank[start+right*3:start+480*3] == ru[start+right*3:start+480*3]
     icon.write_bytes(landscape_png(True)[:80])
-    with launch(root, output, "truncated") as (shot, press, command):
+    with launch(root, output, "truncated", system_language=8) as (shot, press, command):
         assert shot("ru-truncated") == blank
     assert db.read_bytes() == fixture
     print("Bilingual checks passed")
