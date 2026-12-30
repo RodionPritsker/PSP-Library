@@ -45,17 +45,20 @@ def run(root, out, harness, frog_log):
                          ("load_gamepak: Starting to load game: " + base + "Library Test.gba\n").encode())
                 with log.open("ab") as stream:
                     stream.write(event)
-                time.sleep(3)
-                assert len(list(queue.glob("*.run"))) == 1, "No load event"
-                marker.write_text(base + "Library Test.gba", encoding="utf-8")
             else:
                 recent.write_text(json.dumps({"items": [{"path": base + "Pulse.gb"}]}), encoding="utf-8")
-                time.sleep(3)
-            time.sleep(3)
+            for _ in range(8):
+                time.sleep(1)
+                if len(list(queue.glob("*.run"))) == count + 1:
+                    break
+            assert len(list(queue.glob("*.run"))) == count + 1, "No load event"
+            if mode == "frog":
+                marker.write_text(base + "Library Test.gba", encoding="utf-8")
+            time.sleep(5)
             assert len(list(queue.glob("*.run"))) == count + 1
             if mode == "frog":
                 marker.write_text(base + "Comet.GBA", encoding="utf-8")
-                time.sleep(3)
+                time.sleep(5)
                 with log.open("ab") as stream:
                     stream.write(b"unrelated log update\n")
             else:
@@ -81,7 +84,7 @@ def run(root, out, harness, frog_log):
             durations.append(duration)
         times.append(max(durations))
     print("ROM durations", times, flush=True)
-    assert all(4 <= d <= 14 for d in times), times
+    assert all(4 <= d <= 15 for d in times), times
 
     app.write_bytes(release)
     app.parent.rename(stick / "PSP/PSPLIBRARY")

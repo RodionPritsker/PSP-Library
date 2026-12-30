@@ -7,14 +7,13 @@
 PSP_MODULE_INFO("PSPLibraryTracker", 0x1000, 1, 0);
 
 static tracker_source source;
-static volatile int stop;
 static SceUID worker = -1;
 
 static int run(SceSize size, void *arg)
 {
     (void)size;
     (void)arg;
-    return capture_run(&source, &stop);
+    return capture_run(&source);
 }
 
 int module_start(SceSize size, void *arg)
@@ -34,11 +33,11 @@ int module_start(SceSize size, void *arg)
              strstr(path, "/PSPLIBRARY/") || strlen(path) >= sizeof(source.path)) return 1;
     /* Copy Init's path before returning control to the game. */
     memcpy(source.path, path, strlen(path) + 1);
-    stop = 0;
+    if (capture_prepare() < 0) return 1;
     worker = sceKernelCreateThread("PSPLibTime", run, 0x40, 0x3000, 0, NULL);
-    if (worker < 0) return 1;
-    if (sceKernelStartThread(worker, 0, NULL) < 0) {
-        sceKernelDeleteThread(worker);
+    if (worker < 0 || sceKernelStartThread(worker, 0, NULL) < 0) {
+        if (worker >= 0) sceKernelDeleteThread(worker);
+        capture_dispose();
         worker = -1;
         return 1;
     }
@@ -51,10 +50,11 @@ int module_stop(SceSize size, void *arg)
     (void)size;
     (void)arg;
     if (worker < 0) return 0;
-    stop = 1;
+    capture_stop();
     /* Never unload code under an in-flight file operation. */
     if (sceKernelWaitThreadEnd(worker, &timeout) < 0) return -1;
     if (sceKernelDeleteThread(worker) < 0) return -1;
+    capture_dispose();
     worker = -1;
     return 0;
 }

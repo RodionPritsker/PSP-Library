@@ -53,9 +53,13 @@ def check(root, output, harness):
     user = save / "library.db"
     shutil.copyfile(harness, app)
     with launch(root, output, "recorder", "Tracker Test"):
-        for _ in range(65):
+        first = None
+        for _ in range(110):
             if (media / "finished").exists():
                 break
+            files = sorted(queue.glob("*.run"))
+            if len(files) == 2 and files[1].stat().st_size == 512:
+                first = struct.unpack_from("<I", files[1].read_bytes(), 8)[0]
             time.sleep(1)
         assert (media / "finished").exists(), "The recorder did not finish"
     app.write_bytes(release)
@@ -74,7 +78,12 @@ def check(root, output, harness):
             assert zlib.crc32(slot[:-4]) == struct.unpack_from("<I", slot, 508)[0]
             times.append(seconds)
         print(journal.name, "checkpoint times", times, flush=True)
-        assert max(times) >= (14 if platform == 1 else 19)
+        if platform == 1:
+            assert 12 <= times[0] <= 13 and 14 <= times[1] <= 16, times
+        else:
+            assert first is not None and 3 <= first <= 4, first
+            assert 60 <= times[1] - first <= 62, times
+            assert 68 <= times[0] <= 70, times  # clean stop between periodic saves
     for name, cover in [("PSP-ULUS-12345", "aurora-quest"), ("PS1-SLUS-01234", "neon-racers")]:
         assert (save / f"icons/{name}.png").read_bytes() == (game / f"covers/{cover}.png").read_bytes()
     # Removal of the source must not lose the icon, history or game.

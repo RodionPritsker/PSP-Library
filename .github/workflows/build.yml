@@ -80,14 +80,14 @@ jobs:
           mkdir -p package/XMB-source
           cp xmb/main.c xmb/*.h xmb/*.S xmb/*.s xmb/*.txt xmb/Makefile xmb/exports.exp package/XMB-source/
           cp build/psplxmb.prx build/pspltracker.prx plugin/*.TXT.example package/seplugins/
-          cp plugin/INSTALL-RU.txt plugin/GameDiary-LICENSE.txt plugin/Setup-PSPLibrary.ps1 plugin/Sync-ROMs.{ps1,cmd} package/
-          (cd package && zip -r ../psp-library-street-6.60.zip PSP seplugins XMB-source INSTALL-RU.txt GameDiary-LICENSE.txt Setup-PSPLibrary.ps1 Sync-ROMs.ps1 Sync-ROMs.cmd)
+          cp plugin/INSTALL-RU.txt plugin/GameDiary-LICENSE.txt plugin/Setup-PSPLibrary.ps1 package/
+          (cd package && zip -r ../psp-library-street-6.60.zip PSP seplugins XMB-source INSTALL-RU.txt GameDiary-LICENSE.txt Setup-PSPLibrary.ps1)
           unzip -t psp-library-street-6.60.zip
 
       - name: Upload app, Street package and separate emulator test
         uses: actions/upload-artifact@v4
         with:
-          name: psp-library-v1.4
+          name: psp-library-v1.4.1
           if-no-files-found: error
           path: |
             build/EBOOT.PBP

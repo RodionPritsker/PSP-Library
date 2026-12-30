@@ -7,7 +7,7 @@
 #define QUEUE_DIR DATA_DIR "inbox"
 #define ICON_DIR DATA_DIR "icons"
 #define RECORD_MAGIC 0x31524c50U
-#define RECORD_INTERVAL 15U
+#define RECORD_INTERVAL 60U
 
 /* Private little-endian interchange, two independent sectors per launch.
  * This is not a PSPLIB database or a persisted pointer to a game. */

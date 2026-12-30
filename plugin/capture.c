@@ -1,4 +1,5 @@
 #include <pspkernel.h>
+#include <pspkerror.h>
 #include <psprtc.h>
 #include <stdio.h>
 #include <string.h>
@@ -7,6 +8,35 @@
 
 /* Single worker. No heap, no file handles held across checkpoints. */
 static unsigned char scratch[SFO_LIMIT] __attribute__((aligned(64)));
+static volatile int stop;
+static SceUID wake;
+
+int capture_prepare(void)
+{
+    stop = 0;
+    wake = sceKernelCreateSema("PSPLibStop", 0, 0, 1, NULL);
+    return wake < 0 ? -1 : 0;
+}
+
+void capture_stop(void)
+{
+    stop = 1;
+    sceKernelSignalSema(wake, 1);
+}
+
+void capture_dispose(void)
+{
+    sceKernelDeleteSema(wake);
+}
+
+/* A normal exit must wake the worker before module_stop's two-second limit.
+ * The semaphore also covers a stop arriving just before the wait. */
+static void wait_sample(unsigned seconds)
+{
+    SceUInt timeout = seconds * 1000000U;
+    if (sceKernelWaitSema(wake, 1, &timeout) != (int)SCE_KERNEL_ERROR_WAIT_TIMEOUT)
+        stop = 1;
+}
 
 static uint32_t now_seconds(void)
 {
@@ -62,14 +92,14 @@ done:
 }
 
 static void copy_icon(const tracker_source *s, const tracker_record *r, uint32_t offset,
-                      uint32_t length, volatile int *stop)
+                      uint32_t length)
 {
     char name[280], path[PSPL_COVER_PATH_LEN], temp[PSPL_COVER_PATH_LEN + 8];
     SceUID input, output = -1;
     SceIoStat st;
     int ok = 0;
     record_icon_path(r, path);
-    if (*stop || sceIoGetstat(path, &st) == 0) return;
+    if (stop || sceIoGetstat(path, &st) == 0) return;
     snprintf(name, sizeof(name), "%s%s", s->path, s->disc ? "/ICON0.PNG" : "");
     snprintf(temp, sizeof(temp), "%s.tmp", path);
     input = sceIoOpen(name, PSP_O_RDONLY, 0);
@@ -82,7 +112,7 @@ static void copy_icon(const tracker_source *s, const tracker_record *r, uint32_t
     }
     if (length < 33 || length > ICON_LIMIT || sceIoLseek(input, offset, PSP_SEEK_SET) != offset)
         goto done;
-    while (length && !*stop) {
+    while (length && !stop) {
         unsigned n = length < sizeof(scratch) ? length : sizeof(scratch);
         if (!read_exact(input, scratch, n)) goto done;
         if (output < 0) {
@@ -190,21 +220,27 @@ static void ensure_queue(void)
     sceIoMkdir(QUEUE_DIR, 0777);
 }
 
-static int watch_roms(rom_marker *markers, unsigned count, volatile int *stop)
+static int watch_roms(rom_marker *markers, unsigned count)
 {
     tracker_record active = {0}, candidate;
     SceIoStat st;
     char queue[96];
     uint32_t last = 0, saved = 0, next = 1;
-    unsigned i, slot = 0;
+    unsigned i, slot = 0, until_poll = 5;
     for (i = 0; i < count; ++i) changed(&markers[i], 1);
-    while (!*stop) {
+    while (!stop) {
         uint32_t now;
-        sceKernelDelayThread(1000000);
+        /* Stay below record_sample's suspend threshold even between polls.
+         * Keep the first checkpoint one second after detecting a new ROM. */
+        unsigned delay = !active.start ? until_poll : (until_poll == 1 || !saved ? 1 : 2);
+        unsigned checks;
+        wait_sample(delay);
+        until_poll -= delay;
         now = now_seconds();
-        if (!now) continue;
         if (active.start) record_sample(&active, &last, now);
-        for (i = 0; i < count && !*stop; ++i) {
+        checks = !until_poll && now ? count : 0;
+        if (!until_poll) until_poll = 5;
+        for (i = 0; i < checks && !stop; ++i) {
             int status;
             if (!changed(&markers[i], 0)) continue;
             memset(&candidate, 0, sizeof(candidate));
@@ -243,7 +279,7 @@ static int watch_roms(rom_marker *markers, unsigned count, volatile int *stop)
             slot = saved = 0;
             next = 1;
         }
-        if (active.start && active.seconds >= next && !*stop) {
+        if (active.start && active.seconds >= next && !stop) {
             if (!saved) ensure_queue();
             if (checkpoint(queue, &active, slot)) {
                 saved = active.seconds;
@@ -252,11 +288,15 @@ static int watch_roms(rom_marker *markers, unsigned count, volatile int *stop)
             next = active.seconds + (saved ? RECORD_INTERVAL : 3U);
         }
     }
-    if (active.start && active.seconds > saved) checkpoint(queue, &active, slot);
+    if (active.start) {
+        record_sample(&active, &last, now_seconds());
+        if (!saved && active.seconds) ensure_queue();
+        if (active.seconds > saved) checkpoint(queue, &active, slot);
+    }
     return 0;
 }
 
-static int emulator(const char *boot, volatile int *stop)
+static int emulator(const char *boot)
 {
     rom_marker markers[3] = {0};
     SceIoStat st;
@@ -264,7 +304,7 @@ static int emulator(const char *boot, volatile int *stop)
     int mode = rom_source_path(boot, markers[0].path);
     if (mode == ROM_RETRO) {
         markers[0].mode = mode;
-        return watch_roms(markers, 1, stop);
+        return watch_roms(markers, 1);
     }
     if (!markers[0].path[0]) return 1;
     file = markers[0].path + strlen(markers[0].path) - strlen("lastPlayed");
@@ -279,10 +319,10 @@ static int emulator(const char *boot, volatile int *stop)
     strcpy(markers[1].path + (file - markers[0].path), "froggba_debug.log");
     memcpy(markers[2].path, markers[0].path, (size_t)(file - markers[0].path));
     strcpy(markers[2].path + (file - markers[0].path), "roms/froggba_debug.log");
-    return watch_roms(markers, 3, stop);
+    return watch_roms(markers, 3);
 }
 
-int capture_run(const tracker_source *s, volatile int *stop)
+int capture_run(const tracker_source *s)
 {
     tracker_record r;
     SceIoStat st;
@@ -290,7 +330,7 @@ int capture_run(const tracker_source *s, volatile int *stop)
     uint32_t last, saved = 0, next = 0, icon = 0, length = 0;
     unsigned slot = 0, tries = 0;
     int ready = 0;
-    if (!s->disc && s->platform == PSPL_PLATFORM_PSP && !emulator(s->path, stop)) return 0;
+    if (!s->disc && s->platform == PSPL_PLATFORM_PSP && !emulator(s->path)) return 0;
     memset(&r, 0, sizeof(r));
     r.magic = RECORD_MAGIC;
     r.platform = s->platform;
@@ -298,13 +338,13 @@ int capture_run(const tracker_source *s, volatile int *stop)
     r.start = last = now_seconds();
     if (!last) return -1;
     snprintf(queue, sizeof(queue), QUEUE_DIR "/%08X.run", (unsigned)r.start);
-    while (!*stop) {
-        sceKernelDelayThread(500000);
+    while (!stop) {
+        wait_sample(!ready && !s->disc && r.seconds == 2 ? 1 : 2);
         record_sample(&r, &last, now_seconds());
         if (!ready) {
             int status;
             /* Give the drive and the game's startup I/O priority. */
-            if (r.seconds < (s->disc ? 12U : 3U) + tries * 3U || *stop) continue;
+            if (r.seconds < (s->disc ? 12U : 3U) + tries * 3U || stop) continue;
             status = metadata(s, &r, &icon, &length);
             if (status < 0) return -2;
             if (status == 0) {
@@ -314,16 +354,19 @@ int capture_run(const tracker_source *s, volatile int *stop)
             if (sceIoGetstat(queue, &st) == 0) return -4;
             ready = 1;
         }
-        if (r.seconds >= next && !*stop) {
+        if (r.seconds >= next && !stop) {
             if (!saved) ensure_queue();
             if (checkpoint(queue, &r, slot)) {
                 slot ^= 1U;
-                if (!saved) copy_icon(s, &r, icon, length, stop);
+                if (!saved) copy_icon(s, &r, icon, length);
                 saved = r.seconds;
             }
-            next = r.seconds + RECORD_INTERVAL;
+            next = r.seconds + (saved ? RECORD_INTERVAL : 3U);
         }
     }
-    if (ready && r.seconds > saved) checkpoint(queue, &r, slot);
+    if (ready) {
+        record_sample(&r, &last, now_seconds());
+        if (r.seconds > saved) checkpoint(queue, &r, slot);
+    }
     return 0;
 }
