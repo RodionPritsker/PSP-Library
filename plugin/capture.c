@@ -140,7 +140,16 @@ static int checkpoint(const char *queue, tracker_record *r, unsigned slot)
     unsigned offset = slot * sizeof(*r);
     r->checksum = record_checksum(r);
     fd = sceIoOpen(queue, PSP_O_WRONLY | PSP_O_CREAT, 0666);
-    if (fd < 0) return 0;
+    if (fd < 0) {
+        /* Normally inbox already exists, including across ROM switches. */
+        SceIoStat st;
+        if (sceIoGetstat(QUEUE_DIR, &st) == 0) return 0;
+        sceIoMkdir("ms0:/PSP/SAVEDATA", 0777);
+        sceIoMkdir("ms0:/PSP/SAVEDATA/PSPLIBRARY", 0777);
+        sceIoMkdir(QUEUE_DIR, 0777);
+        fd = sceIoOpen(queue, PSP_O_WRONLY | PSP_O_CREAT, 0666);
+        if (fd < 0) return 0;
+    }
     ok = sceIoLseek(fd, offset, PSP_SEEK_SET) == offset &&
          sceIoWrite(fd, r, sizeof(*r)) == (int)sizeof(*r);
     return sceIoClose(fd) >= 0 && ok;
@@ -150,7 +159,7 @@ static int checkpoint(const char *queue, tracker_record *r, unsigned slot)
  * to its ROMs, save files, firmware, or game I/O. */
 typedef struct {
     char path[280];
-    int mode;
+    int mode, missing;
     unsigned retries;
     SceOff size, offset;
     ScePspDateTime time;
@@ -161,7 +170,8 @@ typedef struct {
 static int changed(rom_marker *m, int baseline)
 {
     SceIoStat st;
-    if (sceIoGetstat(m->path, &st) < 0 || st.st_size <= 0) return 0;
+    m->missing = sceIoGetstat(m->path, &st) < 0;
+    if (m->missing || st.st_size <= 0) return 0;
     if (m->size == st.st_size && !memcmp(&m->time, &st.sce_st_mtime, sizeof(m->time)))
         return m->retries > 0 && m->retries < 3;
     m->retries = 0;
@@ -213,12 +223,7 @@ done:
     return ok;
 }
 
-static void ensure_queue(void)
-{
-    sceIoMkdir("ms0:/PSP/SAVEDATA", 0777);
-    sceIoMkdir("ms0:/PSP/SAVEDATA/PSPLIBRARY", 0777);
-    sceIoMkdir(QUEUE_DIR, 0777);
-}
+enum { ROM_FAST_POLL = 5, ROM_PLAY_POLL = 10, ROM_LOG_RECHECK = 3 };
 
 static int watch_roms(rom_marker *markers, unsigned count)
 {
@@ -226,7 +231,7 @@ static int watch_roms(rom_marker *markers, unsigned count)
     SceIoStat st;
     char queue[96];
     uint32_t last = 0, saved = 0, next = 1;
-    unsigned i, slot = 0, until_poll = 5;
+    unsigned i, slot = 0, until_poll = ROM_FAST_POLL, slow_polls = 0;
     for (i = 0; i < count; ++i) changed(&markers[i], 1);
     while (!stop) {
         uint32_t now;
@@ -234,15 +239,28 @@ static int watch_roms(rom_marker *markers, unsigned count)
          * Keep the first checkpoint one second after detecting a new ROM. */
         unsigned delay = !active.start ? until_poll : (until_poll == 1 || !saved ? 1 : 2);
         unsigned checks;
+        int switched = 0;
         wait_sample(delay);
         until_poll -= delay;
         now = now_seconds();
         if (active.start) record_sample(&active, &last, now);
+        /* Keep the chooser and the first ten seconds of a new ROM responsive.
+         * During steady play, probe absent optional logs every third poll.
+         * Always check lastPlayed / RetroArch history, even on first use. */
         checks = !until_poll && now ? count : 0;
-        if (!until_poll) until_poll = 5;
+        if (checks) {
+            if (active.start && active.seconds >= ROM_PLAY_POLL)
+                slow_polls = (slow_polls + 1) % ROM_LOG_RECHECK;
+            else
+                slow_polls = 0;
+        }
         for (i = 0; i < checks && !stop; ++i) {
             int status;
-            if (!changed(&markers[i], 0)) continue;
+            if (slow_polls && markers[i].mode == ROM_FROG_LOG && markers[i].missing &&
+                !markers[0].missing && !markers[i].retries) continue;
+            /* A newly discovered fallback can contain an older event than
+             * the switch we just accepted. Baseline it before the next poll. */
+            if (!changed(&markers[i], switched && markers[i].missing)) continue;
             memset(&candidate, 0, sizeof(candidate));
             status = read_marker(&markers[i], &candidate);
             if (status < 0) {
@@ -270,6 +288,8 @@ static int watch_roms(rom_marker *markers, unsigned count)
                 continue;
             }
             active.start = 0;
+            switched = 1;
+            slow_polls = 0;
             if (!candidate.platform) continue;
             snprintf(queue, sizeof(queue), QUEUE_DIR "/%08X.run", (unsigned)now);
             if (sceIoGetstat(queue, &st) == 0) continue;
@@ -279,8 +299,9 @@ static int watch_roms(rom_marker *markers, unsigned count)
             slot = saved = 0;
             next = 1;
         }
+        if (!until_poll)
+            until_poll = active.start && active.seconds >= ROM_PLAY_POLL ? ROM_PLAY_POLL : ROM_FAST_POLL;
         if (active.start && active.seconds >= next && !stop) {
-            if (!saved) ensure_queue();
             if (checkpoint(queue, &active, slot)) {
                 saved = active.seconds;
                 slot ^= 1U;
@@ -290,7 +311,6 @@ static int watch_roms(rom_marker *markers, unsigned count)
     }
     if (active.start) {
         record_sample(&active, &last, now_seconds());
-        if (!saved && active.seconds) ensure_queue();
         if (active.seconds > saved) checkpoint(queue, &active, slot);
     }
     return 0;
@@ -355,7 +375,6 @@ int capture_run(const tracker_source *s)
             ready = 1;
         }
         if (r.seconds >= next && !stop) {
-            if (!saved) ensure_queue();
             if (checkpoint(queue, &r, slot)) {
                 slot ^= 1U;
                 if (!saved) copy_icon(s, &r, icon, length);

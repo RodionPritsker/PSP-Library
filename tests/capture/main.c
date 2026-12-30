@@ -47,10 +47,12 @@ int main(void)
 {
     SceIoStat st;
     int ok;
-    if (sceIoGetstat("ms0:/testmedia/frog.flag", &st) == 0)
+    if (sceIoGetstat("ms0:/testmedia/late.flag", &st) == 0)
+        ok = exercise(PSPL_PLATFORM_PSP, 2, 49) == 0;
+    else if (sceIoGetstat("ms0:/testmedia/frog.flag", &st) == 0)
         ok = exercise(PSPL_PLATFORM_PSP, 2, 26) == 0;
     else if (sceIoGetstat("ms0:/testmedia/retro.flag", &st) == 0)
-        ok = exercise(PSPL_PLATFORM_PSP, 3, 26) == 0;
+        ok = exercise(PSPL_PLATFORM_PSP, 3, 37) == 0;
     else
         ok = sceIoGetstat("ms0:/testmedia/fixture.flag", &st) == 0 &&
              exercise(PSPL_PLATFORM_PSP, 1, 15) == 0 && exercise(PSPL_PLATFORM_PS1, 0, 69) == 0;

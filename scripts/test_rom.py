@@ -27,24 +27,30 @@ def run(root, out, harness, frog_log):
     save = stick / "PSP/SAVEDATA/PSPLIBRARY"
     queue = save / "inbox"
     done = media / "finished"
-    for i, name in enumerate(["Previous.gba", "Library Test.gba", "Comet.GBA", "Pulse.gb", "Amber.sfc"]):
+    for i, name in enumerate(["Previous.gba", "Library Test.gba", "Comet.GBA", "Pulse.gb", "Amber.sfc",
+                              "Quartz.gba", "Sol.gba"]):
         (dest / "roms" / name).write_bytes(bytes([i+1]) * 16400)
     base = "ms0:/PSP/GAME/Gameboy Advance/roms/"
     marker.write_text(base + "Previous.gba", encoding="utf-8")
     log.write_text("load_gamepak: Starting to load game: " + base + "Previous.gba\n", encoding="utf-8")
     recent.write_text('{"items":[{"path":"ms0:/old.gb"}]}', encoding="utf-8")
     shutil.copyfile(harness, app)
-    for mode in ("frog", "retro"):
+    for count, mode in enumerate(("frog", "retro", "late")):
+        count *= 2
+        if mode == "late":
+            # Start with only lastPlayed, as on a Street without debug logs.
+            log.unlink()
         flag = media / f"{mode}.flag"
         flag.touch()
         with launch(root, out, mode, "Tracker Test") as (_, press, command):
-            count = 0 if mode == "frog" else 2
             assert len(list(queue.glob("*.run"))) == count, "Stale history started tracking"
             if mode == "frog":
                 event = (frog_log.read_bytes() if frog_log else
                          ("load_gamepak: Starting to load game: " + base + "Library Test.gba\n").encode())
                 with log.open("ab") as stream:
                     stream.write(event)
+            elif mode == "late":
+                marker.write_text(base + "Quartz.gba", encoding="utf-8")
             else:
                 recent.write_text(json.dumps({"items": [{"path": base + "Pulse.gb"}]}), encoding="utf-8")
             for _ in range(8):
@@ -54,17 +60,19 @@ def run(root, out, harness, frog_log):
             assert len(list(queue.glob("*.run"))) == count + 1, "No load event"
             if mode == "frog":
                 marker.write_text(base + "Library Test.gba", encoding="utf-8")
-            time.sleep(5)
+            time.sleep(5 if mode == "frog" else 12)
             assert len(list(queue.glob("*.run"))) == count + 1
             if mode == "frog":
                 marker.write_text(base + "Comet.GBA", encoding="utf-8")
                 time.sleep(5)
                 with log.open("ab") as stream:
                     stream.write(b"unrelated log update\n")
+            elif mode == "late":
+                log.write_text("load_gamepak: Starting to load game: " + base + "Sol.gba\n", encoding="utf-8")
             else:
                 recent.write_text(json.dumps({"items": [{"path": base + "Amber.sfc"},
                                                          {"path": base + "Pulse.gb"}]}), encoding="utf-8")
-            for _ in range(25):
+            for _ in range(40):
                 if done.is_file():
                     break
                 time.sleep(1)
@@ -73,7 +81,7 @@ def run(root, out, harness, frog_log):
         flag.unlink()
 
     times = []
-    for journal, platform in zip(sorted(queue.glob("*.run")), [3, 3, 4, 7]):
+    for journal, platform in zip(sorted(queue.glob("*.run")), [3, 3, 4, 7, 3, 3]):
         data = journal.read_bytes()
         assert len(data) == 1024
         durations = []
@@ -84,7 +92,9 @@ def run(root, out, harness, frog_log):
             durations.append(duration)
         times.append(max(durations))
     print("ROM durations", times, flush=True)
-    assert all(4 <= d <= 15 for d in times), times
+    assert all(4 <= times[i] <= 15 for i in (0, 1, 3, 5)), times
+    assert 19 <= times[2] <= 21, times  # switch on the next 10-second poll
+    assert 29 <= times[4] <= 31, times  # absent log rediscovered on third slow poll
 
     app.write_bytes(release)
     app.parent.rename(stick / "PSP/PSPLIBRARY")
@@ -95,9 +105,10 @@ def run(root, out, harness, frog_log):
         shot("rom-status", "triangle down down cross")
         shot("rom-statistics", "circle triangle down cross")
         data = database(user)
-        assert b"GAMES 4\n" in data and b"SESSIONS 4\n" in data, data
+        assert b"GAMES 6\n" in data and b"SESSIONS 6\n" in data, data
         assert b"Previous" not in data and not list(queue.glob("*.run"))
-        for title in [b"Library Test|GBA", b"Comet|GBA", b"Pulse|GB", b"Amber|SNES"]:
+        for title in [b"Library Test|GBA", b"Comet|GBA", b"Pulse|GB", b"Amber|SNES",
+                      b"Quartz|GBA", b"Sol|GBA"]:
             assert title in data, data
         assert sum(int(x.split(b"|")[-1]) for x in data.splitlines() if x.startswith(b"S|")) == sum(times)
         (out / "rom-import.txt").write_bytes(user.read_bytes())

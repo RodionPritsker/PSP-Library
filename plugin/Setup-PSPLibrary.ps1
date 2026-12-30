@@ -112,7 +112,7 @@ function Set-LibraryEntry([string]$List, [string]$Name, [int]$Switch) {
 
 try {
     if ($interactive) {
-        Write-Host "PSP Library 1.4.1 / Street 6.60 PRO-C / $root"
+        Write-Host "PSP Library 1.4.2 / Street 6.60 PRO-C / $root"
         Write-Host '1 = enable XMB + tracker, keep the Memory Stick fallback (recommended)'
         Write-Host '2 = restore normal launcher only'
         Write-Host '3 = hide normal launcher ONLY after a successful XMB launch'
