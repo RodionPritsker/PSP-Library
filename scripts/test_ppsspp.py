@@ -223,6 +223,8 @@ def run(root, output):
     original = demo.read_bytes()
     user_db.write_bytes(original)
     flag = save / "test100.flag"
+    view = save / "view.ini"
+    ordinary_view = view.read_bytes()
     flag.touch()
     with launch(root, output, "test100") as (shot, press, command):
         first = shot("test100")
@@ -243,6 +245,7 @@ def run(root, output):
         end = shot("last-page")
         assert shot("last-boundary", "down") == end and end != first_list
     flag.unlink()
+    assert view.read_bytes() == ordinary_view
     assert user_db.read_bytes() == original and demo.read_bytes() == original
     with launch(root, output, "library") as (shot, press, command):
         personal = shot("library")
@@ -287,6 +290,20 @@ def run(root, output):
                   shot("long-list", "circle select")}
         assert len(titles) == 3
         assert shot("no-time", "triangle down cross") not in titles
+        # Set list, play time and PSP independently from the statistics filter.
+        press("rtrigger circle start rtrigger up")
+        time.sleep(.6)
+        selected = shot("saved-view")
+        assert view.read_text().splitlines() == [
+            "version=1", "sort=time", "view=list", "filter=PSP", "stats=PS1"]
+    with launch(root, output, "view-restart") as (shot, press, command):
+        assert shot("restored-view") == selected
+        saved = view.read_bytes()
+        blocked = save / "view.ini.tmp"
+        blocked.mkdir()
+        shot("view-save-error", "start")
+        assert view.read_bytes() == saved
+        blocked.rmdir()
 
 
 def main():

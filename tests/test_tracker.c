@@ -66,6 +66,19 @@ static void test_roms(void)
     r.checksum = record_checksum(&r);
     assert(import_record(&lib, &r) == 1 && lib.game_count == 1);
     assert(lib.games[0].total_seconds == 354);
+    {
+        FILE *catalog = fopen("test-roms.tsv", "wb");
+        assert(catalog);
+        fprintf(catalog, "bad record\n%s\tOrbit Adventure\r\n", lib.games[0].content_key);
+        fprintf(catalog, "%s\tInvalid|record\n", lib.games[0].content_key);
+        fclose(catalog);
+        strcpy(lib.games[0].cover_path, "custom.png");
+        apply_rom_catalog(&lib, "test-roms.tsv");
+        assert(!strcmp(lib.games[0].title, "Orbit Adventure"));
+        assert(!strcmp(lib.games[0].cover_path, "custom.png"));
+        assert(lib.games[0].total_seconds == 354 && lib.games[0].session_count == 2);
+        remove("test-roms.tsv");
+    }
     bytes[0] = 1;
     rom_identity(&r, bytes, sizeof(bytes), 1024);
     r.checksum = record_checksum(&r);

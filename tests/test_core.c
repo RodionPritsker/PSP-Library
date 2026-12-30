@@ -799,6 +799,28 @@ static void test_theme_config(void)
     FILE *file;
 
     remove(path);
+    pspl_navigation_t nav;
+    pspl_platform_t stats = PSPL_PLATFORM_ALL;
+    pspl_navigation_init(&nav);
+    assert(view_load(path, &nav, &stats) < 0);
+    nav.sort = PSPL_SORT_TOTAL_TIME;
+    nav.grid = 0;
+    nav.filter = PSPL_PLATFORM_GBA;
+    assert(!view_save(path, &nav, PSPL_PLATFORM_NES));
+    pspl_navigation_init(&nav);
+    assert(!view_load(path, &nav, &stats));
+    assert(nav.sort == PSPL_SORT_TOTAL_TIME && !nav.grid);
+    assert(nav.filter == PSPL_PLATFORM_GBA && stats == PSPL_PLATFORM_NES);
+    nav.sort = PSPL_SORT_LAST_PLAYED;
+    assert(!view_save(path, &nav, PSPL_PLATFORM_ALL));
+    assert(!view_load(path, &nav, &stats) && stats == PSPL_PLATFORM_ALL);
+    file = fopen(path, "wb");
+    assert(file);
+    fputs("version=1\nsort=title\nview=grid\nfilter=NONSENSE\nstats=GBA\n", file);
+    fclose(file);
+    assert(view_load(path, &nav, &stats) < 0);
+    assert(nav.sort == PSPL_SORT_LAST_PLAYED && !nav.grid && stats == PSPL_PLATFORM_ALL);
+    remove(path);
     pspl_theme_config_defaults(&config);
     assert(config.mode == PSPL_THEME_DARK && config.accent == PSPL_THEME_AMBER);
     assert(pspl_theme_config_load(path, &config) == -1);

@@ -1,6 +1,6 @@
-# PSP Library v1.3.2
+# PSP Library v1.4
 
-An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. Version 1.3.2 reads interlaced PSP game icons and uses landscape placeholders with the title below. Existing portrait covers keep their layout. The XMB launcher and tracker are unchanged from 1.3.1.
+An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. Version 1.4 adds persistent view preferences and a Windows tool for matching emulator titles and box art. The XMB launcher and tracker are unchanged from 1.3.2.
 
 The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
@@ -90,6 +90,10 @@ The app reads up to 128 journals per normal launch, ignores invalid records, and
 
 ### ROM detection
 
+After adding games, run `Sync-ROMs.cmd` from the card root on a Windows PC with internet access. This starts the adjacent PowerShell script once. No background service or task is installed. It looks up raw ROMs against [Libretro's No-Intro metadata](https://github.com/libretro/libretro-database/tree/master/metadat/no-intro) by full file hash, then by GBA serial or a unique cleaned title. Modified dumps can match a base edition or remain unmatched. The PC requests catalogs and [individual box art by catalog title](https://github.com/libretro-thumbnails) over HTTPS. ROM data, hashes and save files remain local. Artwork belongs to its respective owners and is not included in the ZIP.
+
+The app applies `PSP/SAVEDATA/PSPLIBRARY/roms.tsv` (tracker key, tab, UTF-8 title) and `icons/PLATFORM-Rxxxxxxxx.png` at startup. Existing cover files are preserved. Cached titles and images work offline, survive ROM renames, and do not rewrite play history. Rerun after adding ROMs. To scan a specific folder, pass `-RomFolder` to Sync-ROMs.ps1.
+
 The GAME recorder takes an initial snapshot and polls only the selected emulator's metadata once per second. It recognizes FrogGBA by its directory (Gameboy Advance or FrogGBA) or FROGGBA.CFG and reads lastPlayed plus new load lines from froggba_debug.log in the emulator or roms directory. For RetroArch in PSP/GAME/RetroArch or a *_libretro.PBP core, enable uncompressed history at `ms0:/PSP/RETROARCH/content_history.lpl`. The first entry must contain a plain absolute ms0 path in the first 4 KiB. Supported raw files are .gba, .gb, .gbc, .nes, .sfc and .smc. ZIP members, compressed playlists and arbitrary other emulators are outside this scope.
 
 Time starts on a new observable load event for an accessible ROM. Returning to the emulator menu may continue the timer until a switch or exit. A failed boot after a signal can count, and a repeated load without metadata changes can be missed. ROM keys use the platform and a CRC32 sample of the size and up to 8 KiB from both ends combined. Renames can keep history. Revisions with matching samples can collide. No user ROMs, emulator binaries or BIOS files are distributed.
@@ -146,7 +150,7 @@ The packaged `PSP/SAVEDATA/PSPLIBRARY/test100.flag.example` can be renamed to `t
 
 **Settings** previews English/Russian, Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson. Change a value with Left/Right, L/R or X. Apply saves `config.ini`. Cancel, Circle and Triangle discard changes. Choose **Exit PSP Library** from the main menu to quit.
 
-Selection is remembered independently for every platform filter, including when sorting, paging, or changing view modes.
+Selection is remembered independently for each platform within a session. START, SELECT and the shoulder buttons persist sort order, grid/list layout and separate library/statistics filters in `PSP/SAVEDATA/PSPLIBRARY/view.ini`. TEST 100 leaves these choices alone. The app reads the file before the first sort. Removing it restores the initial grid, title sorting and all platforms.
 
 ## Covers
 
@@ -193,11 +197,11 @@ Run with a trusted package, a desktop session and PPSSPP for Windows (tested wit
 
 ```powershell
 python -m pip install websocket-client Pillow
-python scripts/test_language.py D:/PPSSPP release/v1.3.2/psp-library-street-6.60.zip build/language-check
-python scripts/test_ppsspp.py D:/PPSSPP release/v1.3.2/psp-library-ppsspp.zip build/ppsspp-check
-python scripts/test_tracker.py D:/PPSSPP release/v1.3.2/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
-python scripts/test_rom.py D:/PPSSPP release/v1.3.2/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
-./scripts/test_setup.ps1 -Zip release/v1.3.2/psp-library-street-6.60.zip
+python scripts/test_language.py D:/PPSSPP release/v1.4/psp-library-street-6.60.zip build/language-check
+python scripts/test_ppsspp.py D:/PPSSPP release/v1.4/psp-library-ppsspp.zip build/ppsspp-check
+python scripts/test_tracker.py D:/PPSSPP release/v1.4/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/recorder-check
+python scripts/test_rom.py D:/PPSSPP release/v1.4/psp-library-street-6.60.zip build/capture/EBOOT.PBP build/rom-check
+./scripts/test_setup.ps1 -Zip release/v1.4/psp-library-street-6.60.zip
 ```
 
 The ROM test replays emulator file events and boots the moved EBOOT. The setup test exercises conflict detection, backups, repeated installation and rollback on a disposable directory. The recorder test runs the shared recorder code against synthetic disc and PBP data, then restores the shipping app and checks import, icon retention, replay, TEST 100 isolation, failed saves, torn journals and backup recovery. The test bypasses kernel startup. Verify PRX loading, real media, sleep/resume, HOME exit, and game compatibility separately on hardware.

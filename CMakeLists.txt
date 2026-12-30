@@ -42,5 +42,5 @@ create_pbp_file(
     BACKGROUND_PATH NULL
     PREVIEW_PATH NULL
     TITLE "PSP Library"
-    VERSION 01.32
+    VERSION 01.40
 )

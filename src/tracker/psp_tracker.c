@@ -12,6 +12,53 @@ static void copy_string(char *destination, size_t size, const char *source)
     snprintf(destination, size, "%s", source);
 }
 
+/* Only overlay display metadata after journal commits. A renamed or patched
+   ROM keeps its tracker key, game ID, and entire session history. */
+void apply_rom_catalog(pspl_library_t *lib, const char *path)
+{
+    char line[128];
+    FILE *file;
+    for (size_t i = 0; i < lib->game_count; ++i) {
+        pspl_game_t *g = &lib->games[i];
+        pspl_platform_t p = pspl_platform_from_name(g->platform);
+        if (p < PSPL_PLATFORM_GBA || p > PSPL_PLATFORM_SNES) continue;
+        for (char *s = g->title; *s; ++s) if (*s == '_') *s = ' ';
+    }
+    file = fopen(path, "rb");
+    if (!file) return;
+    while (fgets(line, sizeof(line), file)) {
+        char id[PSPL_ID_LEN], icon[PSPL_COVER_PATH_LEN];
+        char *title, *code;
+        pspl_platform_t p;
+        pspl_game_t *g;
+        if (!strchr(line, '\n') && !feof(file)) {
+            int ch;
+            do { ch = fgetc(file); } while (ch != EOF && ch != '\n');
+            continue;
+        }
+        line[strcspn(line, "\r\n")] = 0;
+        title = strchr(line, '\t');
+        if (!title) continue;
+        *title++ = 0;
+        if (!*title || strlen(title) >= PSPL_TITLE_LEN || strpbrk(title, "\t|")) continue;
+        code = strchr(line, ':');
+        if (!code || code[1] != 'R' || strlen(code+1) != 9 ||
+            strspn(code+2, "0123456789ABCDEF") != 8) continue;
+        *code = 0;
+        p = pspl_platform_from_name(line);
+        *code++ = ':';
+        if (p < PSPL_PLATFORM_GBA || p > PSPL_PLATFORM_SNES ||
+            pspl_make_game_id(p, line, id) != 0) continue;
+        g = pspl_library_find_game(lib, id);
+        if (!g || strcmp(g->content_key, line) || strcmp(g->platform, pspl_platform_name(p))) continue;
+        copy_string(g->title, sizeof(g->title), title);
+        snprintf(icon, sizeof(icon), ICON_DIR "/%s-%.9s.png", pspl_platform_name(p), code);
+        if (!g->cover_path[0] && pspl_psp_path_present(icon) == 1)
+            copy_string(g->cover_path, sizeof(g->cover_path), icon);
+    }
+    fclose(file);
+}
+
 void pspl_tracker_init(pspl_tracker_t *tracker, pspl_library_t *library)
 {
     if (tracker == NULL) return;

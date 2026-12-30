@@ -20,6 +20,7 @@
 #include "../core/preferences.h"
 #include "artwork.h"
 
+#define VIEW_PATH DATA_DIR "view.ini"
 #define PSPL_GRID_COLUMNS 3
 #define PSPL_GRID_ROWS 2
 #define PSPL_GRID_VISIBLE_ITEMS (PSPL_GRID_COLUMNS * PSPL_GRID_ROWS)
@@ -239,7 +240,7 @@ static void draw_main_menu(const ui_state_t *state)
     pspl_gfx_fill_rect(115, 24, 250, 2, COLOR_ACCENT);
     mark(BOOKS, 134, 39);
     pspl_text_draw(162, 35, TR("Menu", "Меню"), 2, COLOR_TEXT);
-    right_text(347, 41, "v1.3.2", 1, COLOR_MUTED);
+    right_text(347, 41, "v1.4", 1, COLOR_MUTED);
     for (i = 0; i < 4; ++i) {
         int selected = i == state->menu_selected;
         float y = 71 + i * 33;
@@ -267,7 +268,7 @@ static void draw_settings(const ui_state_t *state)
         accents[language == LANG_RU][state->preview_theme.accent]};
     size_t i;
     title_bar(TR("Settings", "Настройки"));
-    right_text(466, 9, "PSP Library   v1.3.2", 1, COLOR_MUTED);
+    right_text(466, 9, "PSP Library   v1.4", 1, COLOR_MUTED);
     for (i = 0; i < 5; ++i) {
         float y = 45 + i * 36 + (i >= 3 ? 15 : 0);
         int selected = i == state->settings_selected;
@@ -590,6 +591,8 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
     }
     memset(&state, 0, sizeof(state));
     pspl_navigation_init(&state.navigation);
+    if (demo_mode != 2)
+        (void)view_load(VIEW_PATH, &state.navigation, &state.stats_filter);
     (void)preferences_load(PSPL_THEME_CONFIG_PATH, &state.saved_theme, &language);
     if (language == LANG_SYSTEM) {
         int system = 0;
@@ -620,6 +623,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
     }
     for (;;) {
         unsigned int pressed, direction;
+        int view_changed = 0;
         size_t visible;
         size_t pages;
         size_t page;
@@ -635,7 +639,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             else if (state.overlay == UI_OVERLAY_STATS) draw_statistics(library, state.stats_filter);
             else if (state.overlay == UI_OVERLAY_TRACKER) draw_tracker(demo_mode);
             else if (state.overlay == UI_OVERLAY_SAVE_ERROR) {
-                pspl_text_draw_centered(10, 106, 460, TR("Session not saved", "Сеанс не сохранён"), 2, COLOR_TEXT);
+                pspl_text_draw_centered(10, 106, 460, TR("Could not save", "Не удалось сохранить"), 2, COLOR_TEXT);
                 pspl_text_draw_centered(10, 146, 460, TR("Check Memory Stick    O Back", "Проверьте карту памяти    O Назад"), 1, COLOR_ACCENT);
             } else {
                 if (state.detail) draw_detail(library, &state, indices, demo_mode, &images);
@@ -682,6 +686,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             }
             dirty = 1;
         } else if (state.overlay == UI_OVERLAY_STATS) {
+            view_changed = pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER);
             if (pressed & PSP_CTRL_LTRIGGER) {
                 state.stats_filter = state.stats_filter == PSPL_PLATFORM_ALL
                     ? PSPL_PLATFORM_OTHER : state.stats_filter - 1;
@@ -706,7 +711,6 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                     state.settings_error = 0;
                     state.overlay = UI_OVERLAY_SETTINGS;
                 } else if (state.menu_selected == 1) {
-                    state.stats_filter = state.navigation.filter;
                     state.overlay = UI_OVERLAY_STATS;
                 } else if (state.menu_selected == 2) {
                     state.overlay = UI_OVERLAY_TRACKER;
@@ -781,16 +785,16 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             }
         } else if (pressed & PSP_CTRL_SELECT) {
             pspl_navigation_toggle_view(&state.navigation);
-            dirty = 1;
+            dirty = view_changed = 1;
         } else if (pressed & PSP_CTRL_START) {
             if (pspl_navigation_change_sort(&state.navigation, library, indices,
                                             indices_capacity, count_size, &count_size) != 0) break;
-            dirty = 1;
+            dirty = view_changed = 1;
         } else if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
             int step = (pressed & PSP_CTRL_LTRIGGER) ? -1 : 1;
             if (pspl_navigation_change_filter(&state.navigation, step, library, indices,
                                               indices_capacity, count_size, &count_size) != 0) break;
-            dirty = 1;
+            dirty = view_changed = 1;
         } else if ((pressed & PSP_CTRL_CROSS) && count) {
             state.history_offset = 0;
             state.detail = 1;
@@ -800,6 +804,11 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
             pspl_navigation_move(&state.navigation, library, indices, count_size, direction);
             if (current != state.navigation.selected) dirty = 1;
         }
+        /* HOME can exit without another iteration. Save only explicit changes,
+           outside GU drawing, and keep TEST 100 isolated. */
+        if (view_changed && demo_mode != 2 &&
+            view_save(VIEW_PATH, &state.navigation, state.stats_filter) != 0)
+            state.overlay = UI_OVERLAY_SAVE_ERROR;
         sceKernelDelayThread(16000);
     }
     free(indices);
