@@ -2,7 +2,7 @@
 
 An offline activity diary for the PSP Street E1000 running 6.60 PRO-C + Infinity 2. Version 1.5 adds offline activity statistics and a three-item menu. The XMB launcher and recorder are unchanged from 1.4.2.
 
-The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics has a screen with platform filters and a top five by play time. Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
+The 480x272 PSP GU interface supports a 3x2 grid, a compact list, Latin and Cyrillic text, 14 color themes and local PNG covers. Statistics includes a top five, charts, a calendar, personal records and a shared session history. See the [480×272 design review](docs/Design-v1.5.md). Game Details shows the average duration and a four-row paged history, newest records first. The header shows the selected sort order.
 
 ## Project structure
 
@@ -84,7 +84,7 @@ Use **psp-library-street-6.60.zip**. Read the [Russian installation and rollback
 - On Street the add-on uses the unused LocationFree keys ET/FC/FL. With compatible 6.60 PAF exports it provides the artwork during named GIM decoding. It can also recognize the three previously inspected PS5 theme images by size and CRC when the atlas is loaded ahead of time. Other paths may retain the theme's icons. No flash or theme writes. To skip the icon integration create an empty seplugins/psplxmb-theme.flag and reboot. The alternative seplugins/psplxmb-folder.flag selects EK/EO/ES. Both leave the return fix active.
 - For manual tracking alone add `ms0:/seplugins/pspltracker.prx 1` in GAME.TXT and POPS.TXT. To recover if XMB cannot boot, power off and use a card reader to select option 2. The ZIP includes the GPL source and notices for the launcher derived from [Game Categories Lite](https://github.com/codestation/gclite).
 
-Remove `test100.flag`, play a supported game for a minute, return to XMB and open PSP Library. Look for its session in Statistics → History. The footer shows import problems, backup recovery or a missing recorder alongside the XMB module until the first button press.
+Remove `test100.flag`, play a supported game for a minute, return to XMB and open PSP Library. Look for its session in Statistics → History. The footer shows import problems, backup recovery or a missing recorder when the XMB module or CFW plugin lists are present until the first button press.
 
 The plugin reads DISC_ID, TITLE and DISC_VERSION from PARAM.SFO on the mounted game disc or in a PBP, and caches ICON0.PNG in `PSP/SAVEDATA/PSPLIBRARY/icons`. A valid disc ID is required. The recorder initially waits about 12 seconds for discs or 3 seconds for PBPs. Short launches may be missed. PSP and PS1 time samples normally occur every two seconds. Sampling gaps over three seconds, including long suspends, are excluded. Pauses inside a game still count. A journal in `inbox` alternates between two 512-byte CRC-protected records every 60 seconds of play after the first save. A clean stop also tries to save the tail. Forced exits can lose the last interval, and storage failures may lose more.
 
@@ -148,7 +148,7 @@ The packaged `PSP/SAVEDATA/PSPLIBRARY/test100.flag.example` can be renamed to `t
 - Square: add 45 seconds in DEMO or TEST 100. Only the corresponding fixture database is written. Square has no effect in MY LIBRARY.
 - Triangle: open the main menu from the library or a game, or dismiss the active menu
 
-**Statistics** uses Left/Right for Overview, Chart, Calendar, Records and History. Square cycles all time, last seven days including today, current month, current year and today. L/R controls the independent platform filter. Up/Down browses calendar months or history pages. The calendar always displays a full month. The all-time overview retains legacy game totals. Other views use available sessions, counted on their local start date. Today groups starts by hour. The all-time chart uses months for a single year or groups of years for longer histories. Records include the longest session, busiest day and longest streak with its end date.
+**Statistics** uses Left/Right for Overview, Chart, Calendar, Records and History. Square cycles all time, last seven days including today, current month, current year and today. L/R controls the independent platform filter. Up/Down browses calendar months or history pages. The calendar always displays a full month. The all-time overview retains legacy game totals. Other views use available sessions, counted on their local start date. Today groups starts by hour. The all-time chart uses months for a single year or groups of years for longer histories. Records include the longest session, busiest day and longest streak with its date range.
 
 **Settings** previews English/Russian, Dark/Light and Amber/Ocean/Mint/Forest/Violet/Rose/Crimson. Change a value with Left/Right, L/R or X. Apply saves `config.ini`. Cancel, Circle and Triangle discard changes. Choose **Exit PSP Library** from the main menu to quit.
 
@@ -170,7 +170,7 @@ Typography uses proportional metrics, UTF-8 codepoint boundaries, Latin/Cyrillic
 
 ## Compatibility
 
-v1.3 preserves the following features.
+v1.5 preserves the following features.
 
 - PSPLIB 2 and migration from legacy databases
 - dynamic game/session storage, CRC validation, and `.bak` recovery

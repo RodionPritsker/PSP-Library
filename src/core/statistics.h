@@ -30,7 +30,7 @@ typedef struct {
     activity_row *rows;
     size_t count, longest;
     uint64_t seconds, best_seconds, bars[31];
-    uint32_t best_day, streak_end;
+    uint32_t best_day, streak_start, streak_end;
     unsigned streak, days, bins;
     int month, first_weekday, first_year, year_step, weekday;
 } activity_report;

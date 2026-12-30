@@ -41,6 +41,22 @@ static int newest_first(const void *a, const void *b)
     return l > r ? -1 : l < r ? 1 : strcmp(x->game->id, y->game->id);
 }
 
+typedef struct {
+    const pspl_game_t *game;
+    uint64_t seconds;
+} game_total;
+
+static int by_id(const void *a, const void *b)
+{
+    const game_total *x = a, *y = b;
+    return strcmp(x->game->id, y->game->id);
+}
+
+static int find_id(const void *id, const void *entry)
+{
+    return strcmp(id, ((const game_total *)entry)->game->id);
+}
+
 static int leap(int year)
 {
     return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
@@ -72,8 +88,9 @@ void activity_free(activity_report *out)
 int activity_build(const pspl_library_t *lib, pspl_platform_t filter, stats_period period,
                    uint32_t now, int month, activity_report *out)
 {
-    size_t i;
-    uint64_t *totals = NULL, day_total = 0;
+    size_t i, games = 0;
+    game_total *totals;
+    uint64_t day_total = 0;
     int start = 0, end = 0, last = -1, min_year = 0, max_year = 0;
     unsigned run = 0;
     uint32_t run_end = 0;
@@ -102,47 +119,54 @@ int activity_build(const pspl_library_t *lib, pspl_platform_t filter, stats_peri
         out->bins = period == STATS_WEEK ? 7 : 24;
     }
     if (period == STATS_ALL) pspl_summarize(lib, filter, &out->totals);
-    if (!lib->session_count) return 0;
-    out->rows = calloc(lib->session_count, sizeof(*out->rows));
-    if (!out->rows) return -1;
-    if (period != STATS_ALL && lib->game_count) {
-        totals = calloc(lib->game_count, sizeof(*totals));
-        if (!totals) { activity_free(out); return -1; }
+    if (!lib->session_count || !lib->game_count) return 0;
+    /* Index games only while building a report. A history of N sessions
+     * should not need N full passes through the library. */
+    totals = calloc(lib->game_count, sizeof(*totals));
+    if (!totals) return -1;
+    for (i = 0; i < lib->game_count; ++i) {
+        const pspl_game_t *g = lib->games + i;
+        if (filter == PSPL_PLATFORM_ALL || pspl_platform_from_name(g->platform) == filter)
+            totals[games++].game = g;
     }
+    if (!games) { free(totals); return 0; }
+    qsort(totals, games, sizeof(*totals), by_id);
+    out->rows = calloc(lib->session_count, sizeof(*out->rows));
+    if (!out->rows) { free(totals); return -1; }
     for (i = 0; i < lib->session_count; ++i) {
         const pspl_session_t *s = &lib->sessions[i];
-        const pspl_game_t *g;
+        game_total *g;
         int year, day;
         if (!s->duration_seconds || !s->started_at) continue;
+        g = bsearch(s->game_id, totals, games, sizeof(*totals), find_id);
+        if (!g) continue;
         clock = (time_t)s->started_at;
         d = localtime(&clock);
         if (!d) continue;
         year = d->tm_year + 1900;
         day = first_day(year * 12) + d->tm_yday;
         if (period != STATS_ALL && (day < start || day >= end || day > today)) continue;
-        g = pspl_library_find_game_const(lib, s->game_id);
-        if (!g || (filter != PSPL_PLATFORM_ALL && pspl_platform_from_name(g->platform) != filter)) continue;
         if (!min_year || year < min_year) min_year = year;
         if (year > max_year) max_year = year;
-        out->rows[out->count].game = g;
+        out->rows[out->count].game = g->game;
         out->rows[out->count++].session = s;
         out->seconds += s->duration_seconds;
-        if (totals) {
+        if (period != STATS_ALL) {
             unsigned bin = period == STATS_TODAY ? (unsigned)d->tm_hour :
                            period == STATS_YEAR ? (unsigned)d->tm_mon : (unsigned)(day - start);
-            totals[g - lib->games] += s->duration_seconds;
+            g->seconds += s->duration_seconds;
             out->bars[bin] += s->duration_seconds;
         }
     }
-    if (totals) {
+    if (period != STATS_ALL) {
         out->totals.sessions = out->count;
         out->totals.seconds = out->seconds;
-        for (i = 0; i < lib->game_count; ++i) {
-            if (totals[i]) ++out->totals.games;
-            rank_game(&out->totals, &lib->games[i], totals[i]);
+        for (i = 0; i < games; ++i) {
+            if (totals[i].seconds) ++out->totals.games;
+            rank_game(&out->totals, totals[i].game, totals[i].seconds);
         }
-        free(totals);
     }
+    free(totals);
     if (!out->count) return 0;
     if (period == STATS_ALL) {
         out->first_year = min_year;
@@ -170,6 +194,7 @@ int activity_build(const pspl_library_t *lib, pspl_platform_t filter, stats_peri
             if (last != day + 1) { run = 0; run_end = s->started_at; }
             if (++run > out->streak) {
                 out->streak = run;
+                out->streak_start = s->started_at;
                 out->streak_end = run_end;
             }
             last = day;

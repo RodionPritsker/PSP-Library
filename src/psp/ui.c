@@ -58,7 +58,8 @@ typedef struct {
     pspl_platform_t stats_filter;
     activity_report report;
     stats_period period;
-    int tab, month, rebuild, report_error, notice;
+    int tab, month, rebuild, report_error;
+    const char *notice;
     size_t feed_offset;
     ui_overlay_t overlay;
     size_t menu_selected;
@@ -226,17 +227,20 @@ static const char *import_notice(void)
                                "Откройте библиотеку ещё раз для завершения импорта.");
     if (t->backup) return TR("Library loaded from backup. Check library.db.",
                               "Загружена резервная копия. Проверьте library.db.");
-    if (!t->installed && t->xmb) return TR("Recording unavailable. Restore seplugins/pspltracker.prx.",
-                                            "Запись недоступна. Верните seplugins/pspltracker.prx.");
+    /* A standalone PPSSPP package has no CFW launcher or plugin lists. */
+    if (!t->installed && (t->xmb || pspl_storage_exists("ms0:/seplugins/GAME.TXT") ||
+                          pspl_storage_exists("ms0:/seplugins/POPS.TXT")))
+        return TR("Recording unavailable. Restore seplugins/pspltracker.prx.",
+                  "Запись недоступна. Верните seplugins/pspltracker.prx.");
     return NULL;
 }
 
-static void draw_footer(int notice)
+static void draw_footer(const char *notice)
 {
     footbar();
     if (notice) {
         pspl_gfx_fill_rect(0, 248, 4, 24, COLOR_ACCENT);
-        pspl_text_draw_clipped(13, 251, 455, import_notice(), 1, COLOR_TEXT);
+        pspl_text_draw_clipped(13, 251, 455, notice, 1, COLOR_TEXT);
         return;
     }
     prompt(11, CROSS, TR("Open", "Открыть"));
@@ -476,8 +480,8 @@ static void draw_chart(const activity_report *a, stats_period period)
         if (period == STATS_WEEK)
             snprintf(text, sizeof(text), "%s", weekday(a->weekday + 1 + (int)i));
         else if (period == STATS_MONTH) {
-            if (i % 5 && i != a->bins - 1) continue;
-            if (i && i != a->bins - 1 && i + 2 >= a->bins) continue;
+            if (i && (i + 1) % 5 && i != a->bins - 1) continue;
+            if (i != a->bins - 1 && i + 3 >= a->bins) continue;
             snprintf(text, sizeof(text), "%u", i + 1);
         } else if (period == STATS_TODAY) {
             if (i % 3) continue;
@@ -505,7 +509,7 @@ static void draw_calendar(const activity_report *a)
         pspl_gfx_fill_rect(x, y, 36, 21, COLOR_ACCENT_SOFT);
         if (a->bars[i]) {
             float intensity = (float)a->bars[i] / a->best_seconds;
-            unsigned alpha = intensity > 0.65f ? 255 : intensity > 0.25f ? 185 : 115;
+            unsigned alpha = intensity > 0.65f ? 255 : intensity > 0.25f ? 211 : 90;
             pspl_gfx_fill_rect(x, y, 36, 21, (alpha << 24) | (COLOR_ACCENT & 0xFFFFFFU));
             ink = alpha < 150 ? COLOR_TEXT : pspl_theme_current()->accent_text;
         }
@@ -528,19 +532,31 @@ static void draw_records(const activity_report *a)
 {
     const activity_row *longest = &a->rows[a->longest];
     const char *labels[] = {TR("Longest session", "Самый долгий сеанс"),
-        TR("Most active day", "Самый активный день"), TR("Longest streak", "Дней подряд")};
-    char value[24], date[16];
+        TR("Most active day", "Самый активный день"), TR("Longest streak", "Лучшая серия")};
+    char value[24], date[16], end[16], range[40];
     int i;
     for (i = 0; i < 3; ++i) {
         float y = 75 + i*56;
         if (i == 0) format_playtime(longest->session->duration_seconds, value);
         else if (i == 1) format_playtime(a->best_seconds, value);
-        else snprintf(value, sizeof(value), "%u", a->streak);
-        pspl_text_draw(16, y, labels[i], 1, COLOR_MUTED);
-        if (!i) pspl_text_draw_clipped(16, y + 20, 295, longest->game->title, 1, COLOR_TEXT);
         else {
-            format_date(i == 1 ? a->best_day : a->streak_end, date);
+            unsigned n = a->streak;
+            const char *unit = n % 100 >= 11 && n % 100 <= 14 ? "дней" :
+                               n % 10 == 1 ? "день" : n % 10 >= 2 && n % 10 <= 4 ? "дня" : "дней";
+            snprintf(value, sizeof(value), "%u %s", n, TR(n == 1 ? "day" : "days", unit));
+        }
+        pspl_text_draw(16, y, labels[i], 1, COLOR_MUTED);
+        if (!i) {
+            format_date(longest->session->started_at, date);
             pspl_text_draw(16, y + 20, date, 1, COLOR_TEXT);
+            pspl_text_draw_clipped(102, y + 20, 208, longest->game->title, 1, COLOR_TEXT);
+        } else {
+            format_date(i == 1 ? a->best_day : a->streak_start, date);
+            if (i == 2 && a->streak > 1) {
+                format_date(a->streak_end, end);
+                snprintf(range, sizeof(range), "%s - %s", date, end);
+                pspl_text_draw(16, y + 20, range, 1, COLOR_TEXT);
+            } else pspl_text_draw(16, y + 20, date, 1, COLOR_TEXT);
         }
         right_text(463, y + 5, value, 2, COLOR_ACCENT);
         if (i < 2) pspl_gfx_fill_rect(16, y + 45, 448, 1, COLOR_BORDER);
@@ -807,7 +823,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
                    system == PSP_SYSTEMPARAM_LANGUAGE_RUSSIAN ? LANG_RU : LANG_EN;
     }
     state.saved_language = language;
-    state.notice = demo_mode != 2 && import_notice() != NULL;
+    if (demo_mode != 2) state.notice = import_notice();
     pspl_theme_set(state.saved_theme.mode, state.saved_theme.accent);
     state.preview_theme = state.saved_theme;
     pspl_navigation_repeat_init(&repeat);
@@ -883,7 +899,7 @@ int pspl_ui_run(pspl_library_t *library, const char *database_path, int demo_mod
         }
         pressed = pad.Buttons & ~previous_buttons;
         if (state.notice && pressed) {
-            state.notice = 0;
+            state.notice = NULL;
             dirty = 1;
         }
         previous_buttons = pad.Buttons;

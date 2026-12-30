@@ -272,6 +272,8 @@ def run(root, output):
         assert shot("recovery-dismissed", "square") == personal
         assert shot("recovered-detail", "cross") != recovered
         assert (save / "library.db.bak").read_bytes() == original
+    # Isolate image tests from the one-shot database recovery notice.
+    user_db.write_bytes(original)
     config.write_text("invalid\n")
     covers = root / "memstick/PSP/GAME/PSPLIBRARY/covers"
     cover = covers / "aurora-quest.png"

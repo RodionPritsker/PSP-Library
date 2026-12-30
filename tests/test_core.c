@@ -400,6 +400,7 @@ static void test_activity(void)
     assert(a.bins == 2 && a.first_year == 2023 && a.bars[0] == 70 && a.bars[1] == 4355);
     assert(a.rows[0].session == &lib.sessions[0] && a.rows[6].session == &lib.sessions[3]);
     assert(a.best_seconds == 4045 && a.streak == 3 && a.streak_end == now);
+    assert(a.streak_start == times[1]);
     assert(a.rows[a.longest].session->duration_seconds == 4000);
     assert(!activity_build(&lib, PSPL_PLATFORM_ALL, STATS_WEEK, now, 0, &a));
     assert(a.totals.seconds == 4255 && a.totals.games == 2 && a.count == 5);
@@ -709,6 +710,13 @@ static void test_stress_scaling(void)
         pspl_library_init(&loaded);
         pspl_library_init(&recovered);
         populate_scaled_library(&library, game_count, session_count);
+        {
+            activity_report a = {0};
+            assert(!activity_build(&library, PSPL_PLATFORM_ALL, STATS_ALL, 50000, 0, &a));
+            assert(a.count == session_count && a.seconds == session_count);
+            assert(a.rows[0].session == &library.sessions[session_count-1]);
+            activity_free(&a);
+        }
         assert(library.game_count == game_count && library.session_count == session_count);
         assert(library.game_capacity >= game_count && library.session_capacity >= session_count);
         for (i = 0; i < game_count; ++i)
